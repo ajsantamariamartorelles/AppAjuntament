@@ -52,6 +52,13 @@ namespace AppAjuntament.Models.Municipi
         /// </summary>
         [System.Text.Json.Serialization.JsonIgnore]
         public bool Provisional { get; set; }
+
+        /// <summary>
+        /// Cert quan habitants, extensió, altitud o centre venen d'Idescat perquè l'API de la Diputació no respon.
+        /// No es desa ni ve de l'API.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool ComplementatAmbIdescat { get; set; }
     }
 
     public class EntitatDigitalRecord
