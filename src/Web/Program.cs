@@ -228,6 +228,12 @@ builder.Services.AddDbContextFactory<GestorSubvencionsContext>(options =>
     options.UseMySql(connectionString, ObtenirVersioMySql(),
         mysql => mysql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null)));
 
+// Còpia permanent de les respostes de les APIs de dades de la Diputació: si cau (error 5xx, timeout), es
+// serveix l'última resposta bona. S'afegeix a tots els clients HTTP, però només actua sobre do.diba.cat,
+// api.diba.cat, gissrv.diba.cat i incendis.diba.cat (vegeu CachePermanentHandler).
+builder.Services.AddTransient<CachePermanentHandler>();
+builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<CachePermanentHandler>());
+
 // Afegir HttpClient per a les crides a l'API amb configuració de timeout i retry policies
 builder.Services.AddHttpClient<ComarcaApiService>(client =>
 {
