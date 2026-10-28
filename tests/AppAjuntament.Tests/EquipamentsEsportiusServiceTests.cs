@@ -3,10 +3,6 @@ using System.Text;
 using AppAjuntament.Models;
 using AppAjuntament.Services;
 using AppAjuntament.Tests.Infraestructura;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -30,20 +26,9 @@ public class EquipamentsEsportiusServiceTests : IDisposable
             Task.FromResult(Resposta(request));
     }
 
-    private sealed class EntornFals : IWebHostEnvironment
-    {
-        public string ApplicationName { get; set; } = "prova";
-        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
-        public string WebRootPath { get; set; } = "";
-        public string EnvironmentName { get; set; } = "Development";
-        public string ContentRootPath { get; set; } = "";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-    }
-
     private EquipamentsEsportiusService Servei(DiputacioFalsa diputacio)
     {
-        var registre = new DatabaseLoggerService(_bd.NovaFactoria(), new HttpContextAccessor(), new EntornFals(),
-            new ConfigurationBuilder().Build());
+        var registre = RegistreFals.Crea(_bd);
         var opcions = Options.Create(new AjuntamentSettings { CodiDiba = "00000" });
         return new EquipamentsEsportiusService(new HttpClient(diputacio), registre, opcions);
     }

@@ -1,0 +1,19 @@
+@* Avís comú quan el servei de dades obertes de la Diputació no respon, perquè tota l'app el digui igual
+   i s'expliqui la causa real (no és que no hi hagi dades). *@
+<div class="alert alert-warning d-flex align-items-center" role="alert">
+    <i class="fas fa-exclamation-triangle me-3" style="font-size: 1.5rem;"></i>
+    <div>
+        <strong>El servei de dades obertes de la Diputació de Barcelona no respon ara mateix.</strong><br />
+        @if (!string.IsNullOrWhiteSpace(Detall))
+        {
+            @Detall<text> </text>
+        }
+        Torneu-ho a provar d'aquí una estona.
+    </div>
+</div>
+
+@code {
+    /// <summary>Què no es pot mostrar per això (p. ex. «Per això no es poden mostrar els establiments.»).</summary>
+    [Parameter]
+    public string? Detall { get; set; }
+}

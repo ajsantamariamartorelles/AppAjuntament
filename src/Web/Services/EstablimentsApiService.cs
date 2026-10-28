@@ -32,7 +32,7 @@ namespace AppAjuntament.Services
                 if (response == null)
                 {
                     await _dbLogger.LogWarningAsync($"No s'ha pogut obtenir establiments per al municipi {codiMunicipi}", "ObtindreEstablimentsAsync");
-                    return null;
+                    throw new DadesNoDisponiblesException("La Diputació no ha respost correctament després de diversos intents.");
                 }
                 
                 var jsonContent = await response.Content.ReadAsStringAsync();
@@ -51,6 +51,15 @@ namespace AppAjuntament.Services
                 await _dbLogger.LogInformationAsync($"S'han obtingut {apiResponse.elements.Count} establiments per al municipi {codiMunicipi}", "ObtindreEstablimentsAsync");
 
                 return apiResponse;
+            }
+            catch (DadesNoDisponiblesException)
+            {
+                throw;   // la pàgina ho ha de poder distingir d'un error propi
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException)
+            {
+                await _dbLogger.LogWarningAsync($"Establiments no disponibles: {ex.Message}", "ObtindreEstablimentsAsync");
+                throw new DadesNoDisponiblesException("No s'ha pogut connectar amb el servei de la Diputació.", ex);
             }
             catch (Exception ex)
             {

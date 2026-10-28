@@ -42,13 +42,7 @@
     }
     else if (serveiNoDisponible)
     {
-        <div class="alert alert-warning d-flex align-items-center" role="alert">
-            <i class="fas fa-exclamation-triangle me-3" style="font-size: 1.5rem;"></i>
-            <div>
-                <strong>El servei de dades obertes de la Diputació de Barcelona no respon ara mateix.</strong><br />
-                Per això no es poden mostrar els equipaments esportius. Torna-ho a provar d'aquí una estona amb el botó «Actualitzar».
-            </div>
-        </div>
+        <AvisServeiNoDisponible Detall="Per això no es poden mostrar els equipaments esportius." />
     }
     else if (complexos.Count == 0)
     {
