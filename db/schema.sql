@@ -903,6 +903,37 @@ CREATE TABLE IF NOT EXISTS `patr_localitzacions` (
 
 -- Data exporting was unselected.
 
+-- Dumping structure for table gestorsubvencions.patr_rutes
+CREATE TABLE IF NOT EXISTS `patr_rutes` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nom` varchar(200) NOT NULL,
+  `slug` varchar(100) NOT NULL,
+  `descripcio` text,
+  `distancia_km` decimal(5,2) NOT NULL DEFAULT '0.00',
+  `durada_minuts` int(11) NOT NULL DEFAULT '0',
+  `dificultat` varchar(20) DEFAULT NULL,
+  `desnivell_m` int(11) DEFAULT NULL,
+  `tipus_circuit` varchar(50) DEFAULT NULL,
+  `punt_inici` varchar(200) DEFAULT NULL,
+  `fitxer_gpx` varchar(200) DEFAULT NULL,
+  `url_fitxa` varchar(500) DEFAULT NULL,
+  `url_gpx_origen` varchar(500) DEFAULT NULL,
+  `ordre` int(11) NOT NULL DEFAULT '0',
+  `actiu` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `ux_patr_rutes_slug` (`slug`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Rutes-joc del municipi (dades públiques, sense dades personals). Els GPX són a src/Web/wwwroot/rutes.
+INSERT IGNORE INTO `patr_rutes` (`nom`, `slug`, `descripcio`, `distancia_km`, `durada_minuts`, `dificultat`, `desnivell_m`, `tipus_circuit`, `punt_inici`, `fitxer_gpx`, `url_fitxa`, `url_gpx_origen`, `ordre`) VALUES
+('Ruta-joc dels Ibers', 'joc-dels-ibers', 'Ruta guiada amb joc per conèixer la civilització ibera i el poblat ibèric de Castellruf, a la Serralada del Litoral. Cal resoldre proves i trobar codis QR amagats que desbloquegen un relat.', 4.70, 140, 'Fàcil', 368, 'Circular antihorari', 'Font Sunyera', 'joc-dels-ibers.gpx', 'https://naturalocal.net/ca/rutes-senderisme-catalunya/rutes-senderisme/rutes-senderisme-santa-maria-de-martorelles/ruta-joc-dels-ibers', 'https://naturalocal.net/sites/default/files/gpx/2024-06/RUTA_JOC%20DELS%20IBERS%20SANTA%20MARIA%20DE%20MARTORELLES.GPX', 1),
+('Ruta-joc mediambiental de les fonts', 'joc-de-les-fonts', 'Caminada circular pel Sender Local C-120: puja pel torrent de la Font Sunyera fins al turó de Castellruf i baixa pel torrent de Can Girona, amb parades sobre fauna, flora i geologia.', 7.80, 180, 'Mitjana', 468, 'Circular', 'Plaça de l\'Església', 'joc-de-les-fonts.gpx', 'https://naturalocal.net/ca/rutes-senderisme-catalunya/rutes-senderisme-barcelona/rutes-senderisme-santa-maria-de-martorelles/ruta-joc-mediambiental-de-les-fonts', 'https://naturalocal.net/sites/default/files/gpx/2025-10/Les-fonts-de-santa-maria-de-martorelles_1.gpx', 2),
+('Ruta-joc: L\'enigma del Castell de Sant Miquel', 'enigma-castell-sant-miquel', 'Ruta circular amb desnivell que combina patrimoni local i paisatge amb un joc de pistes per trobar codis QR que revelen els fragments d\'un relat.', 7.00, 210, 'Mitjana', 499, 'Circular horari', 'Cementiri de Santa Maria de Martorelles', 'enigma-castell-sant-miquel.gpx', 'https://naturalocal.net/ca/rutes-senderisme-catalunya/rutes-senderisme-barcelona/rutes-senderisme-santa-maria-de-martorelles/ruta-joc-lenigma-del-castell-de-sant-miquel', 'https://naturalocal.net/sites/default/files/gpx/2026-05/Ruta-joc%20santa-martorelles-castell-de-sant-miquel.gpx', 3);
+
+-- Data exporting was unselected.
+
 -- Dumping structure for table gestorsubvencions.patr_notes_patrimoni
 CREATE TABLE IF NOT EXISTS `patr_notes_patrimoni` (
   `id` int(11) NOT NULL AUTO_INCREMENT,

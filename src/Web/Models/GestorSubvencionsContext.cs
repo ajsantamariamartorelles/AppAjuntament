@@ -130,6 +130,7 @@ namespace AppAjuntament.Models
         public DbSet<Tag> Tags { get; set; }
         public DbSet<PatrimoniColeccio> PatrimoniColeccions { get; set; }
         public DbSet<PatrimoniLocalitzacio> PatrimoniLocalitzacions { get; set; }
+        public DbSet<PatrimoniRuta> PatrimoniRutes { get; set; }
 
         // Cursets (pilates, ioga, zumba... qualsevol tipus de curset)
         public DbSet<TipusCurset> TipusCursets { get; set; }
