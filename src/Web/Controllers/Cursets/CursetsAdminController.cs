@@ -386,6 +386,18 @@ namespace AppAjuntament.Controllers.Cursets
             catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         }
 
+        /// <summary>Crea diverses llistes d'assistència d'una tirada (una sessió per data).</summary>
+        [HttpPost("assistencies/curset/{cursetId:int}/sessions/lot")]
+        public async Task<IActionResult> CrearLlistes(int cursetId, [FromBody] CrearLlistesWebRequest request)
+        {
+            try
+            {
+                var resultat = await _sessionsService.CrearLlistesWebAsync(cursetId, request.Dates, request.NotaSessio);
+                return Ok(resultat);
+            }
+            catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        }
+
         /// <summary>Elimina una sessió (només si no està liquidada).</summary>
         [HttpDelete("assistencies/sessions/{sessioId:int}")]
         public async Task<IActionResult> EliminarSessio(int sessioId)

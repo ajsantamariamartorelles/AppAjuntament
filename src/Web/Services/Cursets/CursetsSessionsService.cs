@@ -49,6 +49,14 @@ namespace AppAjuntament.Services.Cursets
         /// <summary>Crea una llista d'assistència (sessió tancada) des de la web. Retorna l'id de la sessió.</summary>
         Task<int> CrearLlistaWebAsync(int cursetId, DateTime data, string? notaSessio, List<AssistenciaAlumneDto> alumnes);
 
+        /// <summary>
+        /// Crea diverses llistes d'assistència d'una tirada: una sessió Tancada per cada
+        /// data, amb tots els alumnes que hi constaven inscrits aquell dia presents per
+        /// defecte. Una data futura o amb sessió ja existent no s'hi toca ni interromp les
+        /// altres; es reporta al resultat.
+        /// </summary>
+        Task<CrearLlistesWebResultDto> CrearLlistesWebAsync(int cursetId, List<DateTime> dates, string? notaSessio);
+
         /// <summary>Elimina una sessió amb la seva assistència, sempre que no estigui liquidada.</summary>
         Task EliminarSessioAsync(int sessioId);
 
@@ -297,6 +305,43 @@ namespace AppAjuntament.Services.Cursets
             }
             await _context.SaveChangesAsync();
             return sessio.Id;
+        }
+
+        public async Task<CrearLlistesWebResultDto> CrearLlistesWebAsync(int cursetId, List<DateTime> dates, string? notaSessio)
+        {
+            if (!await _context.Cursets.AnyAsync(c => c.Id == cursetId))
+                throw new ArgumentException("El curset indicat no existeix.", nameof(cursetId));
+
+            var resultat = new CrearLlistesWebResultDto();
+            var avui = DateTime.Today;
+
+            foreach (var dia in (dates ?? new()).Select(d => d.Date).Distinct().OrderBy(d => d))
+            {
+                if (dia > avui)
+                {
+                    resultat.Errors.Add(new CrearLlistaWebErrorDto { Data = dia, Missatge = "Data futura." });
+                    continue;
+                }
+
+                if (await _context.CursetsSessions.AnyAsync(s => s.CursetId == cursetId && s.Data == dia))
+                {
+                    resultat.JaExistien.Add(dia);
+                    continue;
+                }
+
+                var alumnes = await GetAlumnesPerLlistaAsync(cursetId, dia);
+                try
+                {
+                    await CrearLlistaWebAsync(cursetId, dia, notaSessio, alumnes);
+                    resultat.Creades.Add(new CrearLlistaWebItemDto { Data = dia, NumAlumnes = alumnes.Count });
+                }
+                catch (ArgumentException ex)
+                {
+                    resultat.Errors.Add(new CrearLlistaWebErrorDto { Data = dia, Missatge = ex.Message });
+                }
+            }
+
+            return resultat;
         }
 
         public async Task EliminarSessioAsync(int sessioId)

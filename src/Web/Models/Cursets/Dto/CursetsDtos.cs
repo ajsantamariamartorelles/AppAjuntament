@@ -501,6 +501,39 @@ namespace AppAjuntament.Models.Cursets.Dto
         public List<AssistenciaAlumneDto> Alumnes { get; set; } = new();
     }
 
+    /// <summary>
+    /// Crea diverses llistes d'assistència d'una tirada per a un mateix curset (una sessió
+    /// Tancada per data, amb els alumnes que hi constaven inscrits aquell dia marcats
+    /// presents). Pensat per posar al dia sessions no registrades en el seu moment, p. ex.
+    /// per justificar la factura d'un proveïdor extern.
+    /// </summary>
+    public class CrearLlistesWebRequest
+    {
+        public List<DateTime> Dates { get; set; } = new();
+        public string? NotaSessio { get; set; }
+    }
+
+    /// <summary>Resultat de <see cref="CrearLlistesWebRequest"/>: què s'ha fet amb cada data demanada.</summary>
+    public class CrearLlistesWebResultDto
+    {
+        public List<CrearLlistaWebItemDto> Creades { get; set; } = new();
+        /// <summary>Dates on ja hi havia una sessió d'aquest curset: no s'han tocat.</summary>
+        public List<DateTime> JaExistien { get; set; } = new();
+        public List<CrearLlistaWebErrorDto> Errors { get; set; } = new();
+    }
+
+    public class CrearLlistaWebItemDto
+    {
+        public DateTime Data { get; set; }
+        public int NumAlumnes { get; set; }
+    }
+
+    public class CrearLlistaWebErrorDto
+    {
+        public DateTime Data { get; set; }
+        public string Missatge { get; set; } = string.Empty;
+    }
+
     /// <summary>Una fila d'assistència d'un alumne a una sessió concreta.</summary>
     public class AssistenciaPerAlumneDto
     {

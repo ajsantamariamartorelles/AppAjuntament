@@ -104,7 +104,7 @@
                                     else if (c.EstatInscripcio == "Properament")
                                     {
                                         <p class="fw-semibold text-secondary mb-0">
-                                            <i class="fas fa-hourglass-half me-2"></i>La inscripció encara no s'ha obert.
+                                            <i class="fas fa-hourglass-half me-2"></i>@MissatgeProperament(c)
                                         </p>
                                     }
                                     else
@@ -183,6 +183,12 @@
             _ => string.Empty
         };
     }
+
+    /// <summary>Missatge dels cursos amb la inscripció encara per obrir: diu quan s'obrirà, si es coneix.</summary>
+    public static string MissatgeProperament(CursetPublicDto c) =>
+        c.InscripcioInici.HasValue
+            ? $"La inscripció s'obrirà el {c.InscripcioInici.Value:dd/MM/yyyy}."
+            : "La inscripció encara no s'ha obert.";
 
     private static string Eur(decimal v) =>
         v.ToString("#,##0.00", System.Globalization.CultureInfo.GetCultureInfo("ca-ES")) + " €";

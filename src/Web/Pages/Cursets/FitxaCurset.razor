@@ -471,15 +471,11 @@ else
             };
 
             if (EsNou)
-            {
-                var nou = await CatalogService.CrearCursetAsync(req);
-                Nav.NavigateTo($"/cursets/{nou.Id}");
-                return;
-            }
+                await CatalogService.CrearCursetAsync(req);
+            else
+                await CatalogService.ActualitzarCursetAsync(Id!.Value, req);
 
-            await CatalogService.ActualitzarCursetAsync(Id!.Value, req);
-            MostrarOk("Canvis desats.");
-            await Carregar();
+            Nav.NavigateTo("/cursets");
         }
         catch (ArgumentException ex)
         {

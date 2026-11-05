@@ -67,13 +67,64 @@ else if (mode == "curset" && cursetId > 0)
 
     <div class="d-flex justify-content-between align-items-center mb-2">
         <div class="text-muted small">@sessionsCurset.Count sessions</div>
-        @if (!mostraNova)
+        @if (!mostraNova && !mostraLot)
         {
-            <button class="btn btn-sm btn-primary" @onclick="ObreNovaLlista">
-                <i class="fas fa-plus me-1"></i>Nova llista d'assistència
-            </button>
+            <div>
+                <button class="btn btn-sm btn-outline-primary me-2" @onclick="ObreLot">
+                    <i class="fas fa-layer-group me-1"></i>Crear diverses dates
+                </button>
+                <button class="btn btn-sm btn-primary" @onclick="ObreNovaLlista">
+                    <i class="fas fa-plus me-1"></i>Nova llista d'assistència
+                </button>
+            </div>
         }
     </div>
+
+    @if (mostraLot)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-header"><strong>Crear diverses llistes d'assistència</strong></div>
+            <div class="card-body">
+                <p class="small text-muted">
+                    Per posar al dia sessions no registrades en el seu moment (p. ex. per justificar
+                    una factura). Per a cada data es crea una sessió tancada amb tots els alumnes que
+                    hi constaven inscrits aquell dia marcats presents; les dates que ja tinguin sessió
+                    no es toquen.
+                </p>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-8">
+                        <label class="form-label">Dates (una per línia o separades per comes, format dd/mm/aaaa o aaaa-mm-dd)</label>
+                        <textarea class="form-control" rows="4" @bind="lotDatesText" placeholder="07/04/2026, 14/04/2026, 21/04/2026, 28/04/2026"></textarea>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Nota de la sessió (opcional, per a totes)</label>
+                        <input class="form-control" @bind="lotNota" />
+                    </div>
+                </div>
+
+                @if (lotResultat is not null)
+                {
+                    <div class="alert alert-info">
+                        <div>✅ Creades: @lotResultat.Creades.Count (@string.Join(", ", lotResultat.Creades.Select(c => $"{c.Data:dd/MM} ({c.NumAlumnes})")))</div>
+                        @if (lotResultat.JaExistien.Count > 0)
+                        {
+                            <div>↩️ Ja existien: @string.Join(", ", lotResultat.JaExistien.Select(d => d.ToString("dd/MM")))</div>
+                        }
+                        @if (lotResultat.Errors.Count > 0)
+                        {
+                            <div class="text-danger">⚠️ Amb error: @string.Join(" · ", lotResultat.Errors.Select(e => $"{e.Data:dd/MM}: {e.Missatge}"))</div>
+                        }
+                    </div>
+                }
+
+                <button class="btn btn-primary" disabled="@ocupat" @onclick="DesaLot">
+                    @if (ocupat) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                    <i class="fas fa-save me-1"></i>Crear les llistes
+                </button>
+                <button class="btn btn-outline-secondary ms-2" disabled="@ocupat" @onclick="() => { mostraLot = false; lotResultat = null; }">Tanca</button>
+            </div>
+        </div>
+    }
 
     @if (mostraNova)
     {
@@ -278,6 +329,12 @@ else
     private string? novaNota;
     private List<AssistenciaAlumneDto> novaAlumnes = new();
 
+    // Crear diverses llistes d'una tirada
+    private bool mostraLot;
+    private string? lotDatesText;
+    private string? lotNota;
+    private CrearLlistesWebResultDto? lotResultat;
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -346,6 +403,62 @@ else
         {
             await DbLogger.LogErrorAsync("Error creant llista d'assistència", ex, "Assistencies.Crear");
             missatge = "No s'ha pogut desar la llista.";
+            missatgeTipus = "danger";
+        }
+        finally { ocupat = false; }
+    }
+
+    private void ObreLot()
+    {
+        lotDatesText = null;
+        lotNota = null;
+        lotResultat = null;
+        mostraLot = true;
+    }
+
+    /// <summary>Admet dates separades per comes, espais o salts de línia, en dd/mm/aaaa o aaaa-mm-dd.</summary>
+    private static List<DateTime> ParsejaDates(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return new();
+
+        var trossos = text.Split(new[] { ',', ';', '\n', '\r', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        var dates = new List<DateTime>();
+        foreach (var tros in trossos)
+        {
+            if (DateTime.TryParseExact(tros.Trim(), new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd" },
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var data))
+                dates.Add(data.Date);
+        }
+        return dates;
+    }
+
+    private async Task DesaLot()
+    {
+        if (ocupat) return;
+
+        var dates = ParsejaDates(lotDatesText);
+        if (dates.Count == 0)
+        {
+            missatge = "No s'ha reconegut cap data vàlida (dd/mm/aaaa o aaaa-mm-dd).";
+            missatgeTipus = "danger";
+            return;
+        }
+
+        ocupat = true;
+        try
+        {
+            lotResultat = await SessionsService.CrearLlistesWebAsync(cursetId, dates, lotNota);
+            await CarregarPerCurset();
+        }
+        catch (ArgumentException ex)
+        {
+            missatge = ex.Message;
+            missatgeTipus = "danger";
+        }
+        catch (Exception ex)
+        {
+            await DbLogger.LogErrorAsync("Error creant llistes d'assistència en lot", ex, "Assistencies.CrearLot");
+            missatge = "No s'han pogut crear les llistes.";
             missatgeTipus = "danger";
         }
         finally { ocupat = false; }
