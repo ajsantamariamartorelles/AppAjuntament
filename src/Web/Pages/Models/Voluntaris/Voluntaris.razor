@@ -115,11 +115,11 @@
                 </div>
                 <div class="form-check form-check-inline">
                     <input class="form-check-input" type="checkbox" @bind="mostrarNomesCoordinadors" id="chkCoordinadors">
-                    <label class="form-check-label" for="chkCoordinadors">Nomós coordinadors</label>
+                    <label class="form-check-label" for="chkCoordinadors">Només coordinadors</label>
                 </div>
                 <div class="form-check form-check-inline">
                     <input class="form-check-input" type="checkbox" @bind="mostrarNomesEnllacos" id="chkEnllacos">
-                    <label class="form-check-label" for="chkEnllacos">Nomós enllaóos amb ajuntament</label>
+                    <label class="form-check-label" for="chkEnllacos">Només enllaços amb ajuntament</label>
                 </div>
             </div>
         </div>
@@ -156,7 +156,7 @@
         <div class="card text-center">
             <div class="card-body">
                 <h5 class="card-title text-info">@enllacosAjuntament</h5>
-                <p class="card-text small">Enllaóos Ajuntament</p>
+                <p class="card-text small">Enllaços Ajuntament</p>
             </div>
         </div>
     </div>
@@ -194,7 +194,7 @@
                                     }
                                     @if (voluntari.EsEnllacAjuntament)
                                     {
-                                        <span class="badge enllac-badge ms-1">Enllaó</span>
+                                        <span class="badge enllac-badge ms-1">Enllaç</span>
                                     }
                                 </div>
                             </div>

@@ -337,9 +337,9 @@ else
                         @if (enllacosDisponibles.Any())
                         {
                             <div class="col-md-6">
-                                <label class="form-label">Enllaó amb Ajuntament</label>
+                                <label class="form-label">Enllaç amb Ajuntament</label>
                                 <InputSelect @bind-Value="voluntari.EnllacAjuntamentId" class="form-select">
-                                    <option value="">Sense enllaó</option>
+                                    <option value="">Sense enllaç</option>
                                     @foreach (var enllac in enllacosDisponibles)
                                     {
                                         <option value="@enllac.Id">@enllac.NomComplet</option>
@@ -457,7 +457,7 @@ else
                         }
                         @if (voluntari.EsEnllacAjuntament)
                         {
-                            <span class="badge bg-success">Enllaó amb Ajuntament</span>
+                            <span class="badge bg-success">Enllaç amb Ajuntament</span>
                         }
                     </small>
                 </div>
@@ -485,7 +485,7 @@ else
                     <p><strong>Àmbits:</strong> Defineixen l'àmbit d'actuació del voluntari segons les seves funcions.</p>
                     <p><strong>Estats:</strong> Indiquen la situació actual del voluntari en el procés.</p>
                     <p><strong>Coordinador:</strong> Voluntari que coordina a un grup de voluntaris.</p>
-                    <p><strong>Enllaó:</strong> Voluntari que fa d'intermediari amb l'ajuntament.</p>
+                    <p><strong>Enllaç:</strong> Voluntari que fa d'intermediari amb l'ajuntament.</p>
                 </small>
             </div>
         </div>
@@ -632,7 +632,7 @@ else
             .OrderBy(e => e.Nom)
             .ToListAsync(_cts.Token);
 
-        // Carregar coordinadors i enllaóos (voluntaris que poden actuar com a tals)
+        // Carregar coordinadors i enllaços (voluntaris que poden actuar com a tals)
         var voluntarisActius = await Context.Voluntaris
             .Where(v => v.Actiu)
             .Include(v => v.VoluntarisAmbits).ThenInclude(va => va.AmbitVoluntari)

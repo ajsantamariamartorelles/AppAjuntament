@@ -62,7 +62,7 @@
                                             }
                                             @if (tipologia.PotSerEnllacAjuntament)
                                             {
-                                                <span class="badge bg-info">Enllaó</span>
+                                                <span class="badge bg-info">Enllaç</span>
                                             }
                                             @if (!tipologia.PotSerCoordinador && !tipologia.PotSerEnllacAjuntament)
                                             {
@@ -161,7 +161,7 @@
                         <div class="form-check">
                             <InputCheckbox @bind-Value="tipologiaModel.PotSerEnllacAjuntament" class="form-check-input" id="enllac" />
                             <label class="form-check-label" for="enllac">
-                                Pot ser enllaó amb l'ajuntament
+                                Pot ser enllaç amb l'ajuntament
                             </label>
                         </div>
                     </div>
@@ -208,7 +208,7 @@
             <div class="card-body">
                 <small class="text-muted">
                     <p><strong>Coordinador:</strong> Pot coordinar altres voluntaris del mateix ens.</p>
-                    <p><strong>Enllaó:</strong> Actua com a intermediari entre els voluntaris i l'ajuntament.</p>
+                    <p><strong>Enllaç:</strong> Actua com a intermediari entre els voluntaris i l'ajuntament.</p>
                     <p><strong>Nota:</strong> No es poden eliminar tipologies que tinguin voluntaris assignats.</p>
                 </small>
             </div>
