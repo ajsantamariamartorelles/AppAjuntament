@@ -81,7 +81,7 @@
         <div class="alert alert-warning" role="alert">
             <i class="fas fa-exclamation-triangle me-2"></i>API no trobada
         </div>
-        <NavLink href="/seu-e-apis" class="btn btn-secondary">
+        <NavLink href="/seu-e" class="btn btn-secondary">
             <i class="fas fa-arrow-left me-2"></i>Tornar
         </NavLink>
     }
@@ -91,11 +91,11 @@
         <div class="api-hero">
             <div class="d-flex align-items-start justify-content-between gap-3">
                 <div>
-                    <div class="hero-title">@currentApi.Nom</div>
-                    <p class="hero-desc">@currentApi.Descripcio</p>
+                    <div class="hero-title">@(conjuntCiutada?.Titol ?? currentApi.Nom)</div>
+                    <p class="hero-desc">@(conjuntCiutada?.Explicacio ?? currentApi.Descripcio)</p>
                 </div>
-                <NavLink href="/seu-e-apis" class="btn btn-light btn-sm flex-shrink-0 mt-1">
-                    <i class="fas fa-arrow-left me-1"></i>Tornar
+                <NavLink href="/seu-e" class="btn btn-light btn-sm flex-shrink-0 mt-1">
+                    <i class="fas fa-arrow-left me-1"></i>Tots els temes
                 </NavLink>
             </div>
         </div>
@@ -147,7 +147,7 @@
                     var priorityFields = GetPriorityFields(currentApi!, visibleFields);
 
                     <small class="text-muted d-block mb-2">
-                        Mostrant @Math.Min(10, apiData.Records.Count) de @apiData.Records.Count registres · Total: @apiData.Total
+                        Es mostren els @Math.Min(10, apiData.Records.Count) més recents de @apiData.Total. Premeu la icona de la primera columna per veure tot el registre.
                     </small>
 
                     <div class="table-responsive">
@@ -155,9 +155,19 @@
                             <thead class="table-light">
                                 <tr>
                                     <th class="small" style="width:2rem;"></th>
-                                    @foreach (var field in priorityFields)
+                                    @if (columnesCiutada.Count > 0)
                                     {
-                                        <th class="small @(LooksLikeCurrencyField(field.Id) ? "text-end" : "")">@GetFriendlyFieldName(field.Id)</th>
+                                        @foreach (var columna in columnesCiutada)
+                                        {
+                                            <th class="small @(columna.Tipus is TipusColumna.Euros or TipusColumna.Numero ? "text-end" : "")">@columna.Etiqueta</th>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        @foreach (var field in priorityFields)
+                                        {
+                                            <th class="small @(LooksLikeCurrencyField(field.Id) ? "text-end" : "")">@GetFriendlyFieldName(field.Id)</th>
+                                        }
                                     }
                                 </tr>
                             </thead>
@@ -171,6 +181,25 @@
                                                 <i class="fas fa-expand-alt"></i>
                                             </button>
                                         </td>
+                                        @if (columnesCiutada.Count > 0)
+                                        {
+                                            @foreach (var columna in columnesCiutada)
+                                            {
+                                                var cela = SeuEFormat.Cela(columna, record);
+                                                <td class="@(columna.Tipus is TipusColumna.Euros or TipusColumna.Numero ? "text-end" : "")">
+                                                    @if (cela.Enllac != null)
+                                                    {
+                                                        <a href="@cela.Enllac" target="_blank" rel="noopener noreferrer" class="small">@cela.Text</a>
+                                                    }
+                                                    else
+                                                    {
+                                                        <small>@cela.Text</small>
+                                                    }
+                                                </td>
+                                            }
+                                        }
+                                        else
+                                        {
                                         @foreach (var field in priorityFields)
                                         {
                                             <td class="@(LooksLikeCurrencyField(field.Id) ? "text-end" : "")">
@@ -189,6 +218,7 @@
                                                     <small>@formatted.Text</small>
                                                 }
                                             </td>
+                                        }
                                         }
                                     </tr>
                                 }
@@ -343,6 +373,9 @@
     public int ApiId { get; set; }
 
     private SeuApiRecord? currentApi = null;
+    // Les columnes explicades del tema; si el conjunt no en té, la taula mostra els camps tècnics com sempre.
+    private IReadOnlyList<ColumnaSeuE> columnesCiutada => conjuntCiutada?.Columnes ?? Array.Empty<ColumnaSeuE>();
+    private ConjuntSeuE? conjuntCiutada => currentApi == null ? null : SeuECataleg.Conjunt(currentApi.Id);
     private List<SeuApiRecord> relatedApis = new();
     private CkanSearchResult? apiData = null;
     private bool isLoading = false;
@@ -419,7 +452,7 @@
 
             // Carregar APIs relacionades per categoria
             relatedApis = allApis
-                .Where(a => a.Id != currentApi.Id && a.Categoria == currentApi.Categoria)
+                .Where(a => a.Id != currentApi.Id && a.Categoria == currentApi.Categoria && a.EsVisible)
                 .OrderBy(a => a.Nom)
                 .ToList();
 

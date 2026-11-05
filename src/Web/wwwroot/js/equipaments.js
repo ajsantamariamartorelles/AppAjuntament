@@ -9,10 +9,7 @@ window.inicialitzarMapaEquipaments = function (containerId) {
     if (!container) return false;
 
     window.equipamentsMap = L.map(containerId).setView([41.5197, 2.2539], 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        maxZoom: 19
-    }).addTo(window.equipamentsMap);
+    window.afegirCapesBaseMapa(window.equipamentsMap);
     return true;
 };
 

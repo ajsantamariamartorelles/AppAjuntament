@@ -26,7 +26,8 @@ public class CkanApiService
         string resourceId,
         int limit = 10,
         int offset = 0,
-        Dictionary<string, object>? filters = null)
+        Dictionary<string, object>? filters = null,
+        string? sort = null)
     {
         try
         {
@@ -35,6 +36,10 @@ public class CkanApiService
             {
                 var filtersJson = JsonSerializer.Serialize(filters);
                 url += $"&filters={Uri.EscapeDataString(filtersJson)}";
+            }
+            if (!string.IsNullOrWhiteSpace(sort))
+            {
+                url += $"&sort={Uri.EscapeDataString(sort)}";
             }
 
             _logger.LogInformation("[CKAN] GET {Url}", url);

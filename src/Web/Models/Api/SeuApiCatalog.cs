@@ -13,6 +13,14 @@ public class SeuApiRecord
     public string Categoria { get; set; } = string.Empty;
     public bool IsUtilizada { get; set; }
     public string? Observacions { get; set; }
+
+    /// <summary>
+    /// Si no és null, el conjunt no es mostra al menú ni a les seccions i aquest és el motiu (sense dades per al
+    /// municipi, duplicat d'una font més fiable o sense interès ciutadà). La ruta /seu-e-api/{id} continua funcionant.
+    /// </summary>
+    public string? MotiuOcult { get; set; }
+
+    public bool EsVisible => MotiuOcult == null;
 }
 
 /// <summary>
@@ -20,7 +28,48 @@ public class SeuApiRecord
 /// </summary>
 public static class SeuApiCatalog
 {
+    private const string SenseDades = "L'API no publica cap registre d'aquest municipi (comprovat a l'API en viu).";
+    private const string PaginaPropia = "Ja es mostra en una pàgina pròpia de l'aplicació.";
+
+    /// <summary>
+    /// Conjunts que no s'han de mostrar. Els «sense dades» s'han detectat consultant l'API amb el codi d'ens del
+    /// municipi; si un dia en publiquen, n'hi ha prou amb treure'ls d'aquí.
+    /// </summary>
+    private static readonly Dictionary<int, string> Ocults = new()
+    {
+        [2] = PaginaPropia,
+        [9] = SenseDades,
+        [11] = SenseDades,
+        [14] = SenseDades,
+        [15] = PaginaPropia,
+        [16] = "Estadística tècnica d'ús dels serveis de l'AOC, sense interès per a la ciutadania.",
+        [17] = "Una sola fila de dades generals que l'aplicació ja coneix.",
+        [21] = SenseDades,
+        [24] = SenseDades,
+        [28] = SenseDades,
+        [29] = SenseDades,
+        [3] = "Estadística interna de visites al portal, sense interès per a la ciutadania.",
+        [31] = SenseDades,
+        [32] = SenseDades,
+        [35] = SenseDades,
+        [36] = "Duplicat: el padró es mostra a Estadístiques amb les dades de la Diputació, que és la font de referència.",
+        [39] = SenseDades,
+    };
+
     public static List<SeuApiRecord> GetAllApis()
+    {
+        var apis = Definicions();
+        foreach (var api in apis)
+        {
+            if (Ocults.TryGetValue(api.Id, out var motiu)) api.MotiuOcult = motiu;
+        }
+        return apis;
+    }
+
+    /// <summary>Conjunts que es poden mostrar a la ciutadania (sense els ocults).</summary>
+    public static List<SeuApiRecord> GetVisibles() => GetAllApis().Where(a => a.EsVisible).ToList();
+
+    private static List<SeuApiRecord> Definicions()
     {
         return new List<SeuApiRecord>
         {

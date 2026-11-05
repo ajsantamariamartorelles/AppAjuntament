@@ -360,6 +360,10 @@ builder.Services.AddScoped<IIdescatEmexService, IdescatEmexService>();
 builder.Services.AddScoped<ImportadorSubvencions>();
 builder.Services.AddScoped<PdfService>();
 builder.Services.AddHttpClient<CkanApiService>();
+builder.Services.AddScoped<IEconomiaService, EconomiaService>();
+builder.Services.AddScoped<ISeuEDadesService, SeuEDadesService>();
+builder.Services.AddScoped<ITercersRelacionsService, TercersRelacionsService>();
+builder.Services.AddScoped<IRutesService, RutesService>();
 
 // Registrar serveis de Patrimoni
 
@@ -692,7 +696,10 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseStaticFiles();
+// El servidor de fitxers estàtics no coneix .gpx (traçats de les rutes) i el serviria com a 404.
+var tipusFitxers = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+tipusFitxers.Mappings[".gpx"] = "application/gpx+xml";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = tipusFitxers });
 
 app.UseRouting();
 
