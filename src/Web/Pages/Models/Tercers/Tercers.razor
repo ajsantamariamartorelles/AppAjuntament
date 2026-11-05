@@ -3,7 +3,9 @@
 @using AppAjuntament.Models.Base.Sexe
 @using Microsoft.EntityFrameworkCore
 @using System.Threading
+@using AppAjuntament.Services
 @inject GestorSubvencionsContext Context
+@inject ITercersRelacionsService Relacions
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
 @inject AppAjuntament.Services.DatabaseLoggerService DbLogger
@@ -51,10 +53,12 @@
             </div>
             <div class="col-md-3">
                 <label class="form-label mb-1">Mostrar</label>
-                <InputSelect class="form-select form-select-sm" @bind-Value="filtreVoluntaris">
+                <InputSelect class="form-select form-select-sm" @bind-Value="filtreRelacio">
                     <option value="tots">Totes les persones</option>
-                    <option value="voluntaris">Amb voluntari vinculat</option>
-                    <option value="sense">Sense voluntari vinculat</option>
+                    <option value="voluntaris">Voluntàries</option>
+                    <option value="alumnes">Alumnes de cursets</option>
+                    <option value="armes">Armes (titulars)</option>
+                    <option value="sense">Sense cap vincle</option>
                 </InputSelect>
             </div>
             <div class="col-md-3 d-flex align-items-end">
@@ -82,7 +86,13 @@ else
             <span class="badge bg-primary fs-6">@tercers.Count persones</span>
         </div>
         <div class="col-auto">
-            <span class="badge bg-success fs-6">@tercers.Count(t => t.Voluntaris.Any()) amb voluntari</span>
+            <span class="badge bg-success fs-6">@Comptar(RelacioTercer.Voluntari) voluntàries</span>
+        </div>
+        <div class="col-auto">
+            <span class="badge bg-info text-dark fs-6">@Comptar(RelacioTercer.Alumne) alumnes</span>
+        </div>
+        <div class="col-auto">
+            <span class="badge bg-secondary fs-6">@Comptar(RelacioTercer.Armes) amb armes</span>
         </div>
     </div>
 
@@ -119,12 +129,27 @@ else
                                     {
                                         <small class="text-muted ms-1">(@tercer.Edat anys)</small>
                                     }
-                                    @if (tercer.Voluntaris.Any())
+                                    @if (RelacionsDe(tercer.Id) != RelacioTercer.Cap)
                                     {
                                         <br />
-                                        <span class="badge bg-success" title="Voluntari vinculat">
-                                            <i class="fas fa-hands-helping me-1"></i>Voluntari
-                                        </span>
+                                        @if (RelacionsDe(tercer.Id).HasFlag(RelacioTercer.Voluntari))
+                                        {
+                                            <span class="badge bg-success" title="Voluntari vinculat">
+                                                <i class="fas fa-hands-helping me-1"></i>Voluntari
+                                            </span>
+                                        }
+                                        @if (RelacionsDe(tercer.Id).HasFlag(RelacioTercer.Alumne))
+                                        {
+                                            <span class="badge bg-info text-dark" title="Inscrit/a a algun curset vigent">
+                                                <i class="fas fa-graduation-cap me-1"></i>Alumne
+                                            </span>
+                                        }
+                                        @if (RelacionsDe(tercer.Id).HasFlag(RelacioTercer.Armes))
+                                        {
+                                            <span class="badge bg-secondary" title="Titular d'armes o de llicència d'armes">
+                                                <i class="fas fa-shield-alt me-1"></i>Armes
+                                            </span>
+                                        }
                                     }
                                 </div>
                             </td>
@@ -140,7 +165,7 @@ else
                                     </button>
                                     <button @onclick="() => EliminarTercer(tercer)"
                                             class="btn btn-outline-danger" title="Eliminar"
-                                            disabled="@tercer.Voluntaris.Any()">
+                                            disabled="@(tercer.Voluntaris.Any() || RelacionsDe(tercer.Id) != RelacioTercer.Cap)">
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </div>
@@ -156,7 +181,8 @@ else
 @code {
     private List<Tercer> tercers = new();
     private string textoCerca = "";
-    private string filtreVoluntaris = "tots";
+    private string filtreRelacio = "tots";
+    private Dictionary<int, RelacioTercer> _relacions = new();
     private bool isLoading = true;
     private bool _disposedValue;
     private CancellationTokenSource _cts = new();
@@ -188,10 +214,15 @@ else
                     (t.Telefon != null && t.Telefon.ToLower().Contains(cerca)));
             }
 
-            query = filtreVoluntaris switch
+            query = filtreRelacio switch
             {
-                "voluntaris" => query.Where(t => t.Voluntaris.Any()),
-                "sense"      => query.Where(t => !t.Voluntaris.Any()),
+                "voluntaris" => query.Where(t => Relacions.TercersAmb(RelacioTercer.Voluntari).Contains(t.Id)),
+                "alumnes"    => query.Where(t => Relacions.TercersAmb(RelacioTercer.Alumne).Contains(t.Id)),
+                "armes"      => query.Where(t => Relacions.TercersAmb(RelacioTercer.Armes).Contains(t.Id)),
+                "sense"      => query.Where(t =>
+                                    !Relacions.TercersAmb(RelacioTercer.Voluntari).Contains(t.Id)
+                                    && !Relacions.TercersAmb(RelacioTercer.Alumne).Contains(t.Id)
+                                    && !Relacions.TercersAmb(RelacioTercer.Armes).Contains(t.Id)),
                 _            => query
             };
 
@@ -199,6 +230,8 @@ else
                 .OrderBy(t => t.Nom)
                 .ThenBy(t => t.Cognoms)
                 .ToListAsync(_cts.Token);
+
+            _relacions = await Relacions.ObtenirAsync(tercers.Select(t => t.Id).ToList(), _cts.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -212,12 +245,18 @@ else
         }
     }
 
+    private RelacioTercer RelacionsDe(int tercerId) =>
+        _relacions.GetValueOrDefault(tercerId);
+
+    private int Comptar(RelacioTercer relacio) =>
+        _relacions.Values.Count(r => r.HasFlag(relacio));
+
     private async Task Cercar() => await CarregarTercers();
 
     private void NetejaCerca()
     {
         textoCerca = "";
-        filtreVoluntaris = "tots";
+        filtreRelacio = "tots";
         _ = CarregarTercers();
     }
 
@@ -234,10 +273,15 @@ else
 
     private async Task EliminarTercer(Tercer tercer)
     {
-        if (tercer.Voluntaris.Any())
+        var vincles = new List<string>();
+        var relacions = RelacionsDe(tercer.Id);
+        if (tercer.Voluntaris.Any() || relacions.HasFlag(RelacioTercer.Voluntari)) vincles.Add("voluntariat");
+        if (relacions.HasFlag(RelacioTercer.Alumne)) vincles.Add("cursets");
+        if (relacions.HasFlag(RelacioTercer.Armes)) vincles.Add("armes");
+        if (vincles.Count > 0)
         {
             await JSRuntime.InvokeVoidAsync("alert",
-                $"No es pot eliminar '{tercer.NomComplet}' perquè té voluntaris vinculats.");
+                $"No es pot eliminar '{tercer.NomComplet}' perquè té vincles amb: {string.Join(", ", vincles)}.");
             return;
         }
 
