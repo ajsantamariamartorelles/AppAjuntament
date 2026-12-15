@@ -72,7 +72,6 @@
                     {
                         <div class="nav-submenu">
                             @Link("subvencions", "fa-euro-sign", "Subvencions")
-                            @Link("ingressos-externs", "fa-coins", "Ingressos d'altres ens")
                         </div>
                     }
 
@@ -142,6 +141,8 @@
                                     @SubLink("admin/patrimoni/coleccions", "fa-photo-film", "Col·leccions")
                                     @SubLink("admin/patrimoni/localitzacions", "fa-map-marker-alt", "Localitzacions")
                                     @SubLink("admin/patrimoni/fotografies", "fa-camera", "Fotografies")
+                                    @SubLink("admin/patrimoni/importar-cataleg", "fa-file-import", "Importar catàleg")
+                                    @SubLink("admin/patrimoni/importar-transcripcions", "fa-file-lines", "Importar transcripcions")
                                 </div>
                             }
 
@@ -237,13 +238,14 @@
     private static string? SectionForPath(string p)
     {
         if (p.StartsWith("cursets")) return "cursos";
-        if (p.StartsWith("subvencions") || p.StartsWith("ingressos-externs")) return "subvencions";
+        if (p.StartsWith("subvencions")) return "subvencions";
         if (p.StartsWith("admin/patrimoni") || p.StartsWith("taules-auxiliar")
             || p is "arees" or "comarques" or "anys" || p.StartsWith("debug-auth")) return "admin";
-        if (p.StartsWith("patrimoni") || p is "patrimoniindex" or "galeria" or "fotos" or "mapa" or "rutes" or "cerca") return "patrimoni";
+        if (p.StartsWith("patrimoni") || p.StartsWith("fons-documental") || p is "patrimoniindex" or "galeria" or "fotos" or "mapa" or "rutes" or "cerca") return "patrimoni";
         if (p.StartsWith("tercers") || p.StartsWith("voluntaris") || p.StartsWith("armes")) return "persones";
         if (p.StartsWith("resultats-electorals") || p.StartsWith("ordenances") || p.StartsWith("convenis")
-            || p.StartsWith("transparencia") || p.StartsWith("economia") || p.StartsWith("estadistiques-municipi")
+            || p.StartsWith("transparencia") || p.StartsWith("economia") || p.StartsWith("ingressos-externs")
+            || p.StartsWith("estadistiques-municipi")
             || p.StartsWith("dades-municipals") || p.StartsWith("establiments")) return "municipi";
         if (p.StartsWith("seu-e")) return "seu";
         return null;
@@ -341,6 +343,7 @@
         @Link("convenis", "fa-handshake", "Convenis")
         @Link("transparencia", "fa-balance-scale", "Transparència")
         @Link("economia", "fa-coins", "Economia")
+        @Link("ingressos-externs", "fa-hand-holding-usd", "Ingressos d'altres ens")
         @Link("estadistiques-municipi", "fa-chart-line", "Estadístiques")
         @Link("dades-municipals/punts-aigua", "fa-water", "Punts d'aigua")
         @Link("dades-municipals/fonts-naturals", "fa-faucet", "Fonts naturals")
@@ -353,6 +356,7 @@
         @Link("patrimoniindex", "fa-list", "Llista")
         @Link("galeria", "fa-images", "Galeria")
         @Link("fotos", "fa-camera", "Fotografies")
+        @Link("fons-documental", "fa-scroll", "Fons documental")
         @Link("mapa", "fa-map-marked-alt", "Mapa")
         @Link("rutes", "fa-route", "Rutes")
         @Link("cerca", "fa-search", "Cerca")

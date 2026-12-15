@@ -349,15 +349,27 @@ CREATE TABLE IF NOT EXISTS `curs_assistencies` (
 
 -- Data exporting was unselected.
 
+-- Dumping structure for table curs_grups_exclusius
+CREATE TABLE IF NOT EXISTS `curs_grups_exclusius` (
+  `Id` int(11) NOT NULL AUTO_INCREMENT,
+  `Nom` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`Id`),
+  UNIQUE KEY `uq_curs_grups_exclusius_nom` (`Nom`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Grups de cursets excloents entre si (només es pot assistir a un)';
+
+-- Data exporting was unselected.
+
 -- Dumping structure for table gestorsubvencions.curs_cursets
 CREATE TABLE IF NOT EXISTS `curs_cursets` (
   `Id` int(11) NOT NULL AUTO_INCREMENT,
   `Nom` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
   `TipusCursetId` int(11) NOT NULL,
   `ProfessoraId` int(11) NOT NULL,
-  `DiaSetmana` tinyint(4) DEFAULT NULL COMMENT '0=Diumenge..6=Dissabte (System.DayOfWeek)',
+  `DiaSetmana` tinyint(4) DEFAULT NULL COMMENT 'Còpia de la primera franja de curs_horaris (per a l''app ja publicada). 0=Diumenge..6=Dissabte',
   `HoraInici` time DEFAULT NULL,
   `HoraFi` time DEFAULT NULL,
+  `DataInici` date DEFAULT NULL COMMENT 'Primer dia del curset; NULL = sense data d''inici',
+  `DataFi` date DEFAULT NULL COMMENT 'Darrer dia del curset (inclòs); NULL = sense data de fi',
   `Actiu` tinyint(1) NOT NULL DEFAULT '1',
   `PreuPerSessioEmpadronat` decimal(8,2) NOT NULL DEFAULT '0.00' COMMENT 'Preu per classe impartida (no per assistència), alumnes empadronades',
   `PreuPerSessioNoEmpadronat` decimal(8,2) NOT NULL DEFAULT '0.00' COMMENT 'Preu per classe impartida, alumnes NO empadronades',
@@ -373,15 +385,32 @@ CREATE TABLE IF NOT EXISTS `curs_cursets` (
   `UrlInscripcio` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `SorteigNumero` int(11) DEFAULT NULL,
   `SorteigData` date DEFAULT NULL,
+  `GrupExclusiuId` int(11) DEFAULT NULL COMMENT 'Cursets del mateix grup són excloents: només es pot assistir a un',
   PRIMARY KEY (`Id`),
+  KEY `idx_curs_cursets_grup_exclusiu` (`GrupExclusiuId`),
   KEY `idx_curs_cursets_tipus` (`TipusCursetId`),
   KEY `idx_curs_cursets_professora` (`ProfessoraId`),
   KEY `idx_curs_cursets_actiu` (`Actiu`),
   KEY `idx_curs_cursets_regidor` (`RegidorId`),
+  CONSTRAINT `fk_curs_cursets_grup_exclusiu` FOREIGN KEY (`GrupExclusiuId`) REFERENCES `curs_grups_exclusius` (`Id`) ON DELETE SET NULL ON UPDATE NO ACTION,
   CONSTRAINT `fk_curs_cursets_professora` FOREIGN KEY (`ProfessoraId`) REFERENCES `usuaris` (`Id`) ON UPDATE NO ACTION,
   CONSTRAINT `fk_curs_cursets_regidor` FOREIGN KEY (`RegidorId`) REFERENCES `regidors` (`Id`) ON DELETE SET NULL ON UPDATE NO ACTION,
   CONSTRAINT `fk_curs_cursets_tipus` FOREIGN KEY (`TipusCursetId`) REFERENCES `curs_tipus_cursets` (`Id`) ON UPDATE NO ACTION
 ) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Cursets (p.ex. Pilates - Dilluns matí)';
+
+-- Data exporting was unselected.
+
+-- Dumping structure for table curs_horaris
+CREATE TABLE IF NOT EXISTS `curs_horaris` (
+  `Id` int(11) NOT NULL AUTO_INCREMENT,
+  `CursetId` int(11) NOT NULL,
+  `DiaSetmana` int(11) NOT NULL COMMENT '0=Diumenge..6=Dissabte (System.DayOfWeek)',
+  `HoraInici` time NOT NULL,
+  `HoraFi` time DEFAULT NULL,
+  PRIMARY KEY (`Id`),
+  KEY `idx_curs_horaris_curset` (`CursetId`),
+  CONSTRAINT `fk_curs_horaris_curset` FOREIGN KEY (`CursetId`) REFERENCES `curs_cursets` (`Id`) ON DELETE CASCADE ON UPDATE NO ACTION
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Franges horàries setmanals de cada curset (n''hi pot haver diverses, també el mateix dia)';
 
 -- Data exporting was unselected.
 
@@ -503,12 +532,13 @@ CREATE TABLE IF NOT EXISTS `curs_sessions` (
   `CursetId` int(11) NOT NULL,
   `ProfessoraId` int(11) NOT NULL,
   `Data` date NOT NULL,
+  `Ordre` int(11) NOT NULL DEFAULT '1' COMMENT 'Ordre de la classe dins del dia (1 = primera); un curset pot fer-ne més d''una el mateix dia',
   `Estat` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=Oberta, 2=Tancada',
   `NotaSessio` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `CreatedAt` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `ClosedAt` datetime DEFAULT NULL,
   PRIMARY KEY (`Id`),
-  UNIQUE KEY `uq_curs_sessions_curset_data` (`CursetId`,`Data`),
+  UNIQUE KEY `uq_curs_sessions_curset_data` (`CursetId`,`Data`,`Ordre`),
   KEY `idx_curs_sessions_professora` (`ProfessoraId`),
   CONSTRAINT `fk_curs_sessions_curset` FOREIGN KEY (`CursetId`) REFERENCES `curs_cursets` (`Id`) ON UPDATE NO ACTION,
   CONSTRAINT `fk_curs_sessions_professora` FOREIGN KEY (`ProfessoraId`) REFERENCES `usuaris` (`Id`) ON UPDATE NO ACTION
@@ -756,8 +786,11 @@ CREATE TABLE IF NOT EXISTS `patr_arxius_patrimoni` (
   `altura_px` int(11) DEFAULT NULL,
   `resolucio_dpi` int(11) DEFAULT NULL,
   `drets_autor` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `codi_referencia` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `transcripcio` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   PRIMARY KEY (`id`),
   KEY `idx_patrimoni` (`patrimoni_id`),
+  KEY `idx_codi_referencia` (`codi_referencia`),
   KEY `idx_tipus` (`tipus_arxiu_id`),
   KEY `idx_es_imatge` (`es_imatge`),
   KEY `idx_visible_public` (`visible_public`),
@@ -1029,6 +1062,16 @@ CREATE TABLE IF NOT EXISTS `patr_patrimonis` (
 ) ENGINE=InnoDB AUTO_INCREMENT=147 DEFAULT CHARSET=utf8;
 
 -- Data exporting was unselected.
+
+-- Dumping structure for table gestorsubvencions.proteccio_dades_claus
+CREATE TABLE IF NOT EXISTS `proteccio_dades_claus` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nom` varchar(100) NOT NULL,
+  `xml` longtext NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_proteccio_dades_claus_nom` (`nom`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Dumping structure for table gestorsubvencions.patr_subtipus_patrimoni
 CREATE TABLE IF NOT EXISTS `patr_subtipus_patrimoni` (
@@ -2087,6 +2130,38 @@ INSERT INTO `volu_tipologies_voluntaris` (`Id`, `Nom`, `Descripcio`, `PotSerEnll
 	(3, 'Enllaç amb Ajuntament', 'Voluntari que fa d\'intermediari entre els voluntaris i l\'ajuntament', 1, 0, 1, '2025-08-02 14:42:00'),
 	(4, 'Voluntari Base', 'Voluntari que participa en les activitats sense funcions de coordinació', 0, 0, 1, '2025-08-02 14:42:00'),
 	(5, 'Voluntari Especialitzat', 'Voluntari amb coneixements específics per a tasques especialitzades', 0, 0, 1, '2025-08-02 14:42:00');
+
+
+-- Catàleg de tràmits i tipus de document (dades no personals): omple els desplegables d'«Adjuntar document».
+-- Es pot executar més d'una vegada: no duplica res (índexs únics per codi i per nom) i no depèn dels números d'Id.
+
+INSERT IGNORE INTO `aux_tramit` (`Codi`, `Nom`, `Descripcio`, `Actiu`) VALUES
+	('TERCER_ALTA', 'Alta de tercer', 'Documentació requerida per alta/edició de tercers', 1),
+	('VOLUNTARI_ALTA', 'Alta de voluntari', 'Documentació per a processos de voluntariat', 1),
+	('ARMA_INSPECCIO', 'Inspecció d\'arma', 'Documentació associada a inspeccions d\'armes', 1);
+
+INSERT IGNORE INTO `aux_tipusdocument` (`Nom`, `Descripcio`, `Actiu`) VALUES
+	('DNI / NIE', NULL, 1),
+	('Passaport', NULL, 1),
+	('Llicència d\'armes', NULL, 1),
+	('Acord de voluntariat', NULL, 1),
+	('Acord colònies felines', NULL, 1),
+	('Certificat mèdic', NULL, 1),
+	('Altra documentació', NULL, 1);
+
+-- Quins tipus de document es demanen a cada tràmit (obligatori = 1) i en quin ordre.
+INSERT IGNORE INTO `rel_tramittipusdocument` (`TramitId`, `TipusDocumentId`, `EsObligatori`, `Ordre`, `Actiu`)
+	SELECT t.`Id`, d.`Id`, 1, 10, 1 FROM `aux_tramit` t, `aux_tipusdocument` d WHERE t.`Codi` = 'TERCER_ALTA' AND d.`Nom` = 'DNI / NIE';
+INSERT IGNORE INTO `rel_tramittipusdocument` (`TramitId`, `TipusDocumentId`, `EsObligatori`, `Ordre`, `Actiu`)
+	SELECT t.`Id`, d.`Id`, 0, 20, 1 FROM `aux_tramit` t, `aux_tipusdocument` d WHERE t.`Codi` = 'TERCER_ALTA' AND d.`Nom` = 'Passaport';
+INSERT IGNORE INTO `rel_tramittipusdocument` (`TramitId`, `TipusDocumentId`, `EsObligatori`, `Ordre`, `Actiu`)
+	SELECT t.`Id`, d.`Id`, 0, 30, 1 FROM `aux_tramit` t, `aux_tipusdocument` d WHERE t.`Codi` = 'TERCER_ALTA' AND d.`Nom` = 'Altra documentació';
+INSERT IGNORE INTO `rel_tramittipusdocument` (`TramitId`, `TipusDocumentId`, `EsObligatori`, `Ordre`, `Actiu`)
+	SELECT t.`Id`, d.`Id`, 1, 10, 1 FROM `aux_tramit` t, `aux_tipusdocument` d WHERE t.`Codi` = 'VOLUNTARI_ALTA' AND d.`Nom` = 'Acord de voluntariat';
+INSERT IGNORE INTO `rel_tramittipusdocument` (`TramitId`, `TipusDocumentId`, `EsObligatori`, `Ordre`, `Actiu`)
+	SELECT t.`Id`, d.`Id`, 0, 15, 1 FROM `aux_tramit` t, `aux_tipusdocument` d WHERE t.`Codi` = 'VOLUNTARI_ALTA' AND d.`Nom` = 'Acord colònies felines';
+INSERT IGNORE INTO `rel_tramittipusdocument` (`TramitId`, `TipusDocumentId`, `EsObligatori`, `Ordre`, `Actiu`)
+	SELECT t.`Id`, d.`Id`, 0, 20, 1 FROM `aux_tramit` t, `aux_tipusdocument` d WHERE t.`Codi` = 'VOLUNTARI_ALTA' AND d.`Nom` = 'Altra documentació';
 
 
 SET FOREIGN_KEY_CHECKS = 1;

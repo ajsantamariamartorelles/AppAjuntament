@@ -35,12 +35,15 @@
     </div>
 
     <main>
-        <div class="top-row px-4">
-            <select @bind="Culture">
-                <option value="ca-ES">Català</option>
-                <option value="es-ES">Castellà</option>
-            </select>
-        </div>
+        @if (MostrarSelectorIdioma)
+        {
+            <div class="top-row px-4">
+                <select @bind="Culture">
+                    <option value="ca-ES">Català</option>
+                    <option value="es-ES">Castellà</option>
+                </select>
+            </div>
+        }
 
         <article class="content px-4">
             @Body
@@ -49,6 +52,12 @@
 </div>
 
 @code {
+    /// <summary>
+    /// El selector de català/castellà està amagat: gairebé tots els textos de la web estan escrits
+    /// directament en català i només uns pocs tenen traducció. Posa-ho a true quan estigui traduït.
+    /// </summary>
+    private const bool MostrarSelectorIdioma = false;
+
     private bool collapseNavMenu = false;
     private bool isMobile = false;
     private bool mobileOpen = false;
