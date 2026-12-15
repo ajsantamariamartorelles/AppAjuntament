@@ -2,8 +2,13 @@
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @using AppAjuntament.Models.Api
 @using AppAjuntament.Services
+@using AppAjuntament.Models.Cido.Dto
+@using AppAjuntament.Services.Cido
 @inject ISeuEDadesService Dades
+@inject ICidoService Cido
 @inject ILogger<SeuESeccio> Logger
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <PageTitle>@(seccio?.Nom ?? "Dades obertes")</PageTitle>
 
@@ -25,6 +30,7 @@
 
         @foreach (var conjunt in conjunts)
         {
+            resums.TryGetValue(conjunt.ApiId, out var resum);
             <div class="card shadow-sm mb-4">
                 <div class="card-header bg-white">
                     <strong>@conjunt.Titol</strong>
@@ -57,39 +63,125 @@
                     }
                     else
                     {
-                        <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        @foreach (var columna in conjunt.Columnes)
+                        @if (resum != null)
+                        {
+                            <div class="seue-clau seue-@(resum.Tint.ToString().ToLowerInvariant())" role="note">
+                                <i class="fas @IconaTint(resum.Tint) seue-clau-icona" aria-hidden="true"></i>
+                                <p class="seue-clau-text">@resum.Frase</p>
+                            </div>
+                            @if (resum.Grafic != null)
+                            {
+                                <div class="seue-grafic" style="height:@(Alcada(resum.Grafic))px">
+                                    <canvas id="@IdGrafic(conjunt)" role="img" aria-label="@resum.Frase"></canvas>
+                                </div>
+                            }
+                        }
+
+                        @if (resum?.Llista != null)
+                        {
+                            <ul class="seue-llista list-unstyled">
+                                @foreach (var element in resum.Llista)
+                                {
+                                    <li class="seue-element">
+                                        <div class="seue-element-fila">
+                                            <div class="seue-element-cos">
+                                                <div class="seue-element-titol">@element.Titol</div>
+                                                <div class="seue-element-meta">
+                                                    @if (element.Data != null)
+                                                    {
+                                                        <span class="seue-element-data">@element.Data</span>
+                                                    }
+                                                    @foreach (var etiqueta in element.Etiquetes)
+                                                    {
+                                                        <span class="seue-etiqueta seue-etiqueta-@(etiqueta.Tint.ToString().ToLowerInvariant())">@etiqueta.Text</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                            <div class="seue-element-accions">
+                                                @if (element.Cido is { } referencia)
+                                                {
+                                                    var clauCido = ClauCido(conjunt, referencia);
+                                                    var obert = cidoEstats.TryGetValue(clauCido, out var estatBoto) && estatBoto.Obert;
+                                                    <button type="button" class="btn btn-primary btn-sm seue-element-boto" aria-expanded="@obert"
+                                                            @onclick="() => AlternaCido(clauCido, referencia)">
+                                                        @(obert ? "Amaga els detalls" : "Veure els detalls")
+                                                        <i class="fas @(obert ? "fa-chevron-up" : "fa-chevron-down") ms-1 small" aria-hidden="true"></i>
+                                                    </button>
+                                                }
+                                                @if (element.Enllac != null)
+                                                {
+                                                    <a class="btn btn-outline-secondary btn-sm seue-element-boto" href="@element.Enllac" target="_blank" rel="noopener noreferrer">
+                                                        @(element.Cido != null ? "Fitxa oficial" : element.TextEnllac) <i class="fas fa-external-link-alt ms-1 small" aria-hidden="true"></i>
+                                                    </a>
+                                                }
+                                            </div>
+                                        </div>
+                                        @if (element.Cido is { } referenciaDetall && cidoEstats.TryGetValue(ClauCido(conjunt, referenciaDetall), out var estatCido) && estatCido.Obert)
                                         {
-                                            <th class="@(Dreta(columna) ? "text-end" : "")">@columna.Etiqueta</th>
+                                            <div class="seue-detall">
+                                                @if (estatCido.Carregant)
+                                                {
+                                                    <div class="text-muted"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Carregant els detalls…</div>
+                                                }
+                                                else if (estatCido.Fitxa is { } fitxaCido)
+                                                {
+                                                    @FitxaCido(fitxaCido)
+                                                }
+                                                else
+                                                {
+                                                    <div class="text-muted">
+                                                        <i class="fas fa-exclamation-triangle me-2"></i>Ara mateix no s'han pogut carregar els detalls. Torna-ho a provar d'aquí una estona
+                                                        @if (element.Enllac != null)
+                                                        {
+                                                            <text> o consulta la <a href="@element.Enllac" target="_blank" rel="noopener noreferrer">fitxa oficial</a>.</text>
+                                                        }
+                                                        else
+                                                        {
+                                                            <text>.</text>
+                                                        }
+                                                    </div>
+                                                }
+                                            </div>
                                         }
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var registre in estat.Resultat.Registres)
-                                    {
-                                        <tr>
-                                            @foreach (var columna in conjunt.Columnes)
-                                            {
-                                                var cela = SeuEFormat.Cela(columna, registre);
-                                                <td class="@(Dreta(columna) ? "text-end" : "")">
-                                                    @if (cela.Enllac != null)
-                                                    {
-                                                        <a href="@cela.Enllac" target="_blank" rel="noopener noreferrer">@cela.Text <i class="fas fa-external-link-alt small"></i></a>
-                                                    }
-                                                    else
-                                                    {
-                                                        @cela.Text
-                                                    }
-                                                </td>
-                                            }
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
+                                        @if (element.Explicacio != null || element.Detalls is { Count: > 0 })
+                                        {
+                                            <details class="seue-detall" open="@(resum.Llista.Count <= 3)">
+                                                <summary>Veure tots els detalls</summary>
+                                                @if (element.Explicacio != null)
+                                                {
+                                                    <p class="seue-explicacio"><strong>En què consisteix.</strong> @element.Explicacio</p>
+                                                }
+                                                @if (element.Detalls is { Count: > 0 })
+                                                {
+                                                    <dl class="seue-detalls">
+                                                        @foreach (var detall in element.Detalls)
+                                                        {
+                                                            <div class="seue-detalls-fila">
+                                                                <dt>@detall.Etiqueta</dt>
+                                                                <dd>@detall.Valor</dd>
+                                                            </div>
+                                                        }
+                                                    </dl>
+                                                }
+                                            </details>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+
+                        @if (resum?.Grafic != null || resum?.Llista != null)
+                        {
+                            <details class="mt-3">
+                                <summary class="small text-muted seue-resum">Veure les dades en taula</summary>
+                                <div class="mt-2">@Taula(conjunt, estat.Resultat)</div>
+                            </details>
+                        }
+                        else
+                        {
+                            @Taula(conjunt, estat.Resultat)
+                        }
+
                         <div class="d-flex justify-content-between align-items-center mt-2">
                             <small class="text-muted">
                                 @if (estat.Resultat.Total > estat.Resultat.Registres.Count && conjunt.CampAny == null)
@@ -114,12 +206,113 @@
     private SeccioSeuE? seccio;
     private IReadOnlyList<ConjuntSeuE> conjunts = Array.Empty<ConjuntSeuE>();
     private readonly Dictionary<int, Estat> resultats = new();
+    private readonly Dictionary<int, ResumSeuE?> resums = new();
+    private readonly HashSet<int> grafiquesPendents = new();
+    private bool calNetejarGrafiques;
+
+    /// <summary>Detalls del CIDO d'un anunci: es consulten només quan la persona els demana.</summary>
+    private sealed record EstatCido(bool Obert, bool Carregant, FitxaCidoDto? Fitxa);
+    private readonly Dictionary<string, EstatCido> cidoEstats = new();
+
+    private static string ClauCido(ConjuntSeuE conjunt, CidoReferencia referencia) => $"{conjunt.ApiId}:{referencia.Tipus}:{referencia.Id}";
+
+    private async Task AlternaCido(string clau, CidoReferencia referencia)
+    {
+        if (cidoEstats.TryGetValue(clau, out var actual))
+        {
+            if (actual.Carregant) return;
+            if (actual.Obert)
+            {
+                cidoEstats[clau] = actual with { Obert = false };   // es plega
+                return;
+            }
+            if (actual.Fitxa != null)
+            {
+                cidoEstats[clau] = actual with { Obert = true };    // ja el tenim: es desplega sense tornar a consultar
+                return;
+            }
+            // Si abans havia fallat, en tornar a obrir es torna a provar.
+        }
+
+        cidoEstats[clau] = new EstatCido(true, true, null);
+        StateHasChanged();
+
+        FitxaCidoDto? fitxa = null;
+        try { fitxa = await Cido.ObtenirAsync(referencia); }
+        catch (Exception ex) { Logger.LogError(ex, "Error consultant el CIDO ({Tipus} {Id})", referencia.Tipus, referencia.Id); }
+
+        cidoEstats[clau] = new EstatCido(true, false, fitxa);
+    }
+
+    private RenderFragment FitxaCido(FitxaCidoDto fitxa) => __builder =>
+    {
+        @if (fitxa.Detalls.Count > 0)
+        {
+            <dl class="seue-detalls">
+                @foreach (var detall in fitxa.Detalls)
+                {
+                    <div class="seue-detalls-fila">
+                        <dt>@detall.Etiqueta</dt>
+                        <dd>@detall.Valor</dd>
+                    </div>
+                }
+            </dl>
+        }
+
+        @if (fitxa.Documents.Count > 0)
+        {
+            <div class="seue-documents">
+                <div class="seue-documents-titol">Anuncis publicats</div>
+                <ul class="list-unstyled mb-0">
+                    @foreach (var document in fitxa.Documents)
+                    {
+                        <li class="seue-document">
+                            <div class="seue-document-meta">
+                                @if (document.Data != null)
+                                {
+                                    <span class="seue-element-data">@document.Data</span>
+                                }
+                                @if (document.Fase != null)
+                                {
+                                    <span class="seue-etiqueta">@document.Fase</span>
+                                }
+                                @if (document.Vigent == true)
+                                {
+                                    <span class="seue-etiqueta seue-etiqueta-bo">Vigent</span>
+                                }
+                            </div>
+                            <div>
+                                @document.Titol
+                                @if (document.Enllac != null)
+                                {
+                                    <a class="ms-2 small" href="@document.Enllac" target="_blank" rel="noopener noreferrer">Llegeix l'anunci <i class="fas fa-external-link-alt small" aria-hidden="true"></i></a>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @if (fitxa.EnllacTramit != null)
+        {
+            <div class="mt-3">
+                <a class="btn btn-success btn-sm" href="@fitxa.EnllacTramit" target="_blank" rel="noopener noreferrer">
+                    Fes el tràmit a l'Ajuntament <i class="fas fa-external-link-alt ms-1 small" aria-hidden="true"></i>
+                </a>
+            </div>
+        }
+    };
 
     protected override async Task OnParametersSetAsync()
     {
         seccio = SeuECataleg.Seccio(Slug);
         conjunts = seccio == null ? Array.Empty<ConjuntSeuE>() : SeuECataleg.ConjuntsDe(seccio.Slug);
         resultats.Clear();
+        resums.Clear();
+        cidoEstats.Clear();
+        grafiquesPendents.Clear();
+        calNetejarGrafiques = true;
 
         // Es carreguen tots en paral·lel i cada targeta apareix quan té la seva resposta.
         var tasques = conjunts.Where(c => c.RutaPropia == null).Select(CarregaAsync).ToList();
@@ -132,9 +325,83 @@
         try { resultat = await Dades.ObtenirAsync(conjunt); }
         catch (Exception ex) { Logger.LogError(ex, "Error carregant el conjunt {ApiId} de la seu-e", conjunt.ApiId); }
 
+        ResumSeuE? resum = null;
+        if (resultat is { Registres.Count: > 0 })
+        {
+            // Un resum que falla no ha de tombar la targeta: la taula continua sent-hi.
+            try { resum = SeuEResums.Construeix(conjunt, resultat.Registres, resultat.Total, DateOnly.FromDateTime(DateTime.Today)); }
+            catch (Exception ex) { Logger.LogError(ex, "Error calculant el resum del conjunt {ApiId} de la seu-e", conjunt.ApiId); }
+        }
+
         resultats[conjunt.ApiId] = new Estat(resultat);
+        resums[conjunt.ApiId] = resum;
+        if (resum?.Grafic != null) grafiquesPendents.Add(conjunt.ApiId);
         await InvokeAsync(StateHasChanged);
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (calNetejarGrafiques)
+        {
+            calNetejarGrafiques = false;
+            await JS.InvokeVoidAsync("destroySeuEGrafics");
+        }
+
+        foreach (var apiId in grafiquesPendents.ToList())
+        {
+            grafiquesPendents.Remove(apiId);
+            if (resums.TryGetValue(apiId, out var resum) && resum?.Grafic is { } g)
+            {
+                await JS.InvokeVoidAsync("renderSeuEGrafic", $"seueGrafic-{apiId}", new
+                {
+                    tipus = g.Tipus,
+                    format = g.Format,
+                    etiquetes = g.Etiquetes,
+                    series = g.Series.Select(s => new { nom = s.Nom, valors = s.Valors, colors = s.Colors }),
+                    apilat = g.Apilat,
+                    limit = g.Limit,
+                    etiquetaLimit = g.EtiquetaLimit
+                });
+            }
+        }
+    }
+
+    private RenderFragment Taula(ConjuntSeuE conjunt, ResultatConjuntSeuE resultat) => __builder =>
+    {
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        @foreach (var columna in conjunt.Columnes)
+                        {
+                            <th class="@(Dreta(columna) ? "text-end" : "")">@columna.Etiqueta</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var registre in resultat.Registres)
+                    {
+                        <tr>
+                            @foreach (var columna in conjunt.Columnes)
+                            {
+                                var cela = SeuEFormat.Cela(columna, registre);
+                                <td class="@(Dreta(columna) ? "text-end" : "")">
+                                    @if (cela.Enllac != null)
+                                    {
+                                        <a href="@cela.Enllac" target="_blank" rel="noopener noreferrer">@cela.Text <i class="fas fa-external-link-alt small"></i></a>
+                                    }
+                                    else
+                                    {
+                                        @cela.Text
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    };
 
     /// <summary>L'any de les dades quan el conjunt és anual (la taula no el repeteix a cada fila).</summary>
     private string? AnyMostrat(ConjuntSeuE conjunt) =>
@@ -144,5 +411,26 @@
             ? SeuEFormat.Text(r.Registres[0], conjunt.CampAny)
             : null;
 
+    private static string IdGrafic(ConjuntSeuE conjunt) => $"seueGrafic-{conjunt.ApiId}";
+
+    /// <summary>Barres horitzontals: una alçada per barra; verticals: una alçada fixa.</summary>
+    private static int Alcada(GraficSeuE grafic) =>
+        grafic.Tipus == "barresH" ? Math.Max(160, 80 + 36 * grafic.Etiquetes.Count) : 300;
+
+    private static string IconaTint(TintSeuE tint) => tint switch
+    {
+        TintSeuE.Bo => "fa-check-circle",
+        TintSeuE.Atencio => "fa-exclamation-circle",
+        TintSeuE.Dolent => "fa-times-circle",
+        _ => "fa-info-circle"
+    };
+
     private static bool Dreta(ColumnaSeuE columna) => columna.Tipus is TipusColumna.Euros or TipusColumna.Numero;
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("destroySeuEGrafics"); }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
 }

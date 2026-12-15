@@ -112,7 +112,7 @@ public static class SeuECataleg
                 new("NOMITEM", "Informació"),
                 new("VISIBLE", "Publicada", TipusColumna.SiNo),
                 new("DARRERAACTUALITZACIO", "Darrera actualització", TipusColumna.Data),
-            }, Ordre: "NOMFAMILIA asc, NOMITEM asc", Files: 12),
+            }, Ordre: "NOMFAMILIA asc, NOMITEM asc", Files: 300),
 
         // ---- Pressupost i comptes ----
         new(23, "diners", "Pressupost: quants diners es preveu ingressar i gastar",
