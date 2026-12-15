@@ -59,6 +59,16 @@
                     Preu per sessió: @Eur(curs.PreuPerSessioEmpadronat) (empadronats/des) / @Eur(curs.PreuPerSessioNoEmpadronat) (no empadronats/des).
                 </p>
 
+                @if (curs.ExclusiuAmb.Count > 0)
+                {
+                    <div class="alert alert-info small">
+                        <i class="fas fa-circle-info me-1"></i>
+                        Aquest curs és excloent amb: <strong>@string.Join(", ", curs.ExclusiuAmb)</strong>.
+                        Només pots assistir a un d'ells: si en el sorteig obtens plaça en un, la teva sol·licitud
+                        als altres es retira automàticament.
+                    </div>
+                }
+
                 @if (error is not null)
                 {
                     <div class="alert alert-danger">@error</div>
@@ -237,6 +247,9 @@
     private string Horari()
     {
         if (curs is null) return string.Empty;
+        if (curs.Horaris.Count > 0)
+            return global::AppAjuntament.Models.Cursets.HorarisCursets.Text(curs.Horaris, " · ")
+                + global::AppAjuntament.Models.Cursets.HorarisCursets.Periode(curs.DataInici, curs.DataFi);
         var dia = curs.DiaSetmana.HasValue ? Dies[(int)curs.DiaSetmana.Value] : null;
         string? hora = curs.HoraInici.HasValue && curs.HoraFi.HasValue
             ? $"{curs.HoraInici.Value:hh\\:mm}–{curs.HoraFi.Value:hh\\:mm}"

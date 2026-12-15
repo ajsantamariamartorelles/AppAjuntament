@@ -269,7 +269,10 @@ else
 
     private static string Horari(CursetDto c)
     {
-        if (!c.DiaSetmana.HasValue && !c.HoraInici.HasValue) return "—";
+        var fi = global::AppAjuntament.Models.Cursets.HorarisCursets.Periode(c.DataInici, c.DataFi);
+        if (c.Horaris.Count > 0)
+            return global::AppAjuntament.Models.Cursets.HorarisCursets.Text(c.Horaris, " · ") + fi;
+        if (!c.DiaSetmana.HasValue && !c.HoraInici.HasValue) return ("—" + fi).Trim();
         var dia = c.DiaSetmana.HasValue ? NomDia(c.DiaSetmana.Value) : "";
         var hora = c.HoraInici.HasValue
             ? $"{c.HoraInici.Value:hh\\:mm}{(c.HoraFi.HasValue ? "–" + c.HoraFi.Value.ToString(@"hh\:mm") : "")}"

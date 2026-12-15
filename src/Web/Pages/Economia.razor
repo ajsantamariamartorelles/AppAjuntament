@@ -1,0 +1,216 @@
+@page "/economia"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using System.Globalization
+@using AppAjuntament.Models.Economia.Dto
+@using AppAjuntament.Services
+@inject IEconomiaService EconomiaService
+@inject ILogger<Economia> Logger
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>En què gasta l'Ajuntament</PageTitle>
+
+<div class="container-fluid">
+    <div class="screen-header">
+        <div>
+            <h1 class="h3 mb-0"><i class="fas fa-coins me-2 text-primary"></i>En què gasta l'Ajuntament</h1>
+            <p class="text-muted mb-0 mt-1">Despesa liquidada de cada any, per àrea de despesa.</p>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5"><div class="spinner-border text-primary"></div><p class="mt-3">Carregant dades econòmiques...</p></div>
+    }
+    else if (evolucio == null)
+    {
+        <div class="alert alert-warning"><i class="fas fa-exclamation-triangle me-2"></i>No s'han pogut carregar les dades econòmiques. Torneu-ho a provar d'aquí una estona.</div>
+    }
+    else
+    {
+        var ultim = evolucio.Anys[0];
+        var anterior = evolucio.Anys.FirstOrDefault(a => a.Any == ultim.Any - 1);
+
+        <div class="alert alert-light border mb-4">
+            <i class="fas fa-info-circle text-primary me-2"></i>
+            El @ultim.Any l'Ajuntament va liquidar <strong>@Euros(ultim.Total)</strong> de despesa
+            @if (anterior != null)
+            {
+                <text>, un <strong>@Variacio(ultim.Total, anterior.Total)</strong> respecte al @anterior.Any (@Euros(anterior.Total)).</text>
+            }
+            else
+            {
+                <text>.</text>
+            }
+        </div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white"><strong>Compara dos anys</strong></div>
+            <div class="card-body">
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small text-muted mb-1" for="anyA">Any</label>
+                        <select id="anyA" class="form-select" @bind="anyA" @bind:after="RenderComparativaAsync">
+                            @foreach (var any in evolucio.Anys) { <option value="@any.Any">@any.Any</option> }
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small text-muted mb-1" for="anyB">amb l'any</label>
+                        <select id="anyB" class="form-select" @bind="anyB" @bind:after="RenderComparativaAsync">
+                            @foreach (var any in evolucio.Anys) { <option value="@any.Any">@any.Any</option> }
+                        </select>
+                    </div>
+                </div>
+                <div style="position:relative;height:340px;"><canvas id="economiaComparativa"></canvas></div>
+            </div>
+        </div>
+
+        <h2 class="h5 mb-1">Evolució de cada concepte</h2>
+        <p class="text-muted small mb-3">Una barra per any; l'últim any, ressaltat; la línia vermella discontínua és la mitjana de tots els anys. Cada gràfica té la seva pròpia escala, perquè les àrees són de mides molt diferents.</p>
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white"><strong>Despesa total</strong><div class="small text-muted">Mitjana @(AnyMin)–@(AnyMax): <span class="fw-semibold" style="color:#dc3545;">@Euros(evolucio.MitjanaTotal())</span></div></div>
+                    <div class="card-body"><div style="position:relative;height:220px;"><canvas id="economiaArea-total"></canvas></div></div>
+                </div>
+            </div>
+            @foreach (var area in evolucio.Arees)
+            {
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-header bg-white"><strong>@area.Nom</strong><div class="small text-muted">Mitjana @(AnyMin)–@(AnyMax): <span class="fw-semibold" style="color:#dc3545;">@Euros(evolucio.Mitjana(area.Codi))</span></div></div>
+                        <div class="card-body"><div style="position:relative;height:220px;"><canvas id="economiaArea-@area.Codi"></canvas></div></div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white"><strong>Evolució de la despesa per àrea</strong></div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Any</th>
+                            @foreach (var area in evolucio.Arees)
+                            {
+                                <th class="text-end">@area.Nom</th>
+                            }
+                            <th class="text-end">Total</th>
+                            <th class="text-end">Variació</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var any in evolucio.Anys)
+                        {
+                            var previ = evolucio.Anys.FirstOrDefault(a => a.Any == any.Any - 1);
+                            <tr>
+                                <td class="fw-semibold">@any.Any</td>
+                                @foreach (var area in evolucio.Arees)
+                                {
+                                    <td class="text-end">@(any.ImportPerArea.TryGetValue(area.Codi, out var import) ? Euros(import) : "–")</td>
+                                }
+                                <td class="text-end fw-semibold">@Euros(any.Total)</td>
+                                <td class="text-end">@(previ == null ? "–" : Variacio(any.Total, previ.Total))</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-light fw-semibold">
+                            <td>Mitjana</td>
+                            @foreach (var area in evolucio.Arees)
+                            {
+                                <td class="text-end">@Euros(evolucio.Mitjana(area.Codi))</td>
+                            }
+                            <td class="text-end">@Euros(evolucio.MitjanaTotal())</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+
+        <p class="text-muted small">
+            <i class="fas fa-database me-1"></i>Font: liquidació del pressupost publicada a les
+            <a href="https://dadesobertes.seu-e.cat" target="_blank" rel="noopener">dades obertes de la seu-e</a>.
+            Imports d'obligacions reconegudes, tal com els publica l'API. La mitjana és la dels @evolucio!.Anys.Count anys mostrats (@AnyMin–@AnyMax). La variació compara el total amb l'any anterior.
+        </p>
+    }
+</div>
+
+@code {
+    private EvolucioDespesaDto? evolucio;
+    private bool isLoading = true;
+    private bool pendentGrafiques;
+    private int anyA;
+    private int anyB;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            evolucio = await EconomiaService.ObtenirEvolucioDespesaAsync();
+            if (evolucio != null)
+            {
+                // Per defecte, l'últim any contra l'anterior.
+                anyB = evolucio.Anys[0].Any;
+                anyA = evolucio.Anys.Count > 1 ? evolucio.Anys[1].Any : anyB;
+                pendentGrafiques = true;
+            }
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Error carregant l'evolució de la despesa"); }
+        finally { isLoading = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!pendentGrafiques || evolucio == null) return;
+        pendentGrafiques = false;
+        await RenderEvolucioAsync();
+        await RenderComparativaAsync();
+    }
+
+    private async Task RenderEvolucioAsync()
+    {
+        if (evolucio == null) return;
+        var series = evolucio.Arees
+            .Select(a => new { id = a.Codi.ToString(), values = evolucio.SerieArea(a.Codi), mitjana = evolucio.Mitjana(a.Codi) })
+            .Prepend(new { id = "total", values = evolucio.SerieTotal(), mitjana = evolucio.MitjanaTotal() })
+            .ToList();
+        await JS.InvokeVoidAsync("renderEconomiaEvolucio", new { labels = evolucio.AnysAscendents(), series });
+    }
+
+    private async Task RenderComparativaAsync()
+    {
+        if (evolucio == null) return;
+        await JS.InvokeVoidAsync("renderEconomiaComparativa", new
+        {
+            labels = evolucio.Arees.Select(a => a.Nom).ToList(),
+            anyA,
+            valuesA = evolucio.Arees.Select(a => evolucio.Import(anyA, a.Codi)).ToList(),
+            anyB,
+            valuesB = evolucio.Arees.Select(a => evolucio.Import(anyB, a.Codi)).ToList()
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("destroyEconomiaCharts"); }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private int AnyMin => evolucio!.Anys.Min(a => a.Any);
+    private int AnyMax => evolucio!.Anys.Max(a => a.Any);
+
+    private static string Euros(decimal? value) => value.HasValue ? Euros(value.Value) : "–";
+
+    private static string Euros(decimal value) => value.ToString("N0", CultureInfo.GetCultureInfo("ca-ES")) + " €";
+
+    private static string Variacio(decimal actual, decimal previ)
+    {
+        if (previ == 0) return "–";
+        var pct = (actual - previ) / previ * 100m;
+        return (pct > 0 ? "+" : string.Empty) + pct.ToString("N1", CultureInfo.GetCultureInfo("ca-ES")) + " %";
+    }
+}

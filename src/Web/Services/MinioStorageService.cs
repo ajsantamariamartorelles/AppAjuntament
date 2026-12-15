@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace AppAjuntament.Services;
 
-public class MinioStorageService
+public class MinioStorageService : IFileStorage
 {
     private readonly IAmazonS3 _s3Client;
     private readonly string _bucketName;

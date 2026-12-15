@@ -2,6 +2,7 @@
 using System.Text.Json;
 using AppAjuntament.Models.Municipi;
 using AppAjuntament.Models;
+using AppAjuntament.Models.Idescat;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
@@ -19,7 +20,9 @@ namespace AppAjuntament.Services
     /// memòria cau (10 min), còpia al disc de l'última resposta bona (sobreviu als reinicis) i un
     /// "fre" de 2 minuts quan l'API falla, per no fer esperar cada visita. Si no hi ha còpia, es fan servir
     /// les dades de la taula <c>ens</c> (importades de la Diputació) i, com a últim recurs, un perfil mínim
-    /// (marcat com a <see cref="ApiMunicipiElement.Provisional"/>) construït amb la configuració.
+    /// (marcat com a <see cref="ApiMunicipiElement.Provisional"/>) construït amb la configuració. Quan
+    /// l'API no respon, el que continuï faltant (habitants, extensió, altitud i centre) es completa amb
+    /// Idescat, sense sobreescriure mai una dada que ja tinguem.
     /// </summary>
     public class CachedMunicipiService : ICachedMunicipiService
     {
@@ -28,6 +31,7 @@ namespace AppAjuntament.Services
         private readonly ILogger<CachedMunicipiService> _logger;
         private readonly AjuntamentSettings? _ajuntament;
         private readonly IDbContextFactory<GestorSubvencionsContext>? _dbFactory;
+        private readonly IIdescatEmexService? _idescat;
         private readonly string _carpetaCopies;
         private static readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
         private const int CACHE_DURATION_MINUTES = 10;
@@ -40,10 +44,12 @@ namespace AppAjuntament.Services
             ILogger<CachedMunicipiService> logger,
             IOptions<AjuntamentSettings>? ajuntament = null,
             IDbContextFactory<GestorSubvencionsContext>? dbFactory = null,
+            IIdescatEmexService? idescat = null,
             string? carpetaCopies = null)
         {
             _ajuntament = ajuntament?.Value;
             _dbFactory = dbFactory;
+            _idescat = idescat;
             _municipiApiService = municipiApiService;
             _cache = cache;
             _logger = logger;
@@ -53,6 +59,8 @@ namespace AppAjuntament.Services
         private static string ClauCache(string nom) => $"municipi_{nom.ToLowerInvariant()}";
 
         private static string ClauFallada(string nom) => $"municipi_fallada_{nom.ToLowerInvariant()}";
+
+        private static string ClauAlternativa(string nom) => $"municipi_alternativa_{nom.ToLowerInvariant()}";
 
         private string RutaCopia(string nom)
         {
@@ -82,9 +90,13 @@ namespace AppAjuntament.Services
                     return cachedMunicipi;
                 }
 
-                // Si l'API ha fallat fa poc, no insistim: es serveix la còpia (o res) fins que passi el fre.
+                // Si l'API ha fallat fa poc, no insistim: es serveix el que ja havíem calculat fins que passi el fre.
                 if (_cache.TryGetValue(ClauFallada(nomMunicipi), out _))
+                {
+                    if (_cache.TryGetValue(ClauAlternativa(nomMunicipi), out ApiMunicipiElement? alternativa))
+                        return alternativa;
                     return await AlternativaAsync(nomMunicipi);
+                }
 
                 _logger.LogInformation("Carregant dades del municipi {NomMunicipi} des de l'API - primera crida o cachó expirada", nomMunicipi);
                 ApiMunicipiElement? municipi = null;
@@ -119,7 +131,9 @@ namespace AppAjuntament.Services
                 // L'API no ha respost: es posa el fre i es serveix l'última resposta bona, si n'hi ha.
                 _cache.Set(ClauFallada(nomMunicipi), true, DuradaFallada);
                 _logger.LogWarning("L'API de la Diputació no respon per al municipi {NomMunicipi}: s'usen les dades alternatives", nomMunicipi);
-                return await AlternativaAsync(nomMunicipi);
+                var alt = await AlternativaAsync(nomMunicipi);
+                _cache.Set(ClauAlternativa(nomMunicipi), alt, DuradaFallada);   // que Idescat i la BD no es cridin a cada visita
+                return alt;
             }
             finally
             {
@@ -131,6 +145,7 @@ namespace AppAjuntament.Services
         {
             _cache.Remove(ClauCache(nomMunicipi));
             _cache.Remove(ClauFallada(nomMunicipi)); // "Tornar a intentar" ha de tornar a cridar l'API de debò
+            _cache.Remove(ClauAlternativa(nomMunicipi));
             _logger.LogInformation("Cachó invalidada per al municipi {NomMunicipi}", nomMunicipi);
         }
 
@@ -172,8 +187,79 @@ namespace AppAjuntament.Services
         }
 
         /// <summary>Quan l'API no respon: còpia de l'última resposta bona, taula ens o perfil mínim de la configuració.</summary>
-        private async Task<ApiMunicipiElement?> AlternativaAsync(string nom) =>
-            LlegirCopia(nom) ?? await LlegirDeEnsAsync(nom) ?? PerfilProvisional(nom);
+        private async Task<ApiMunicipiElement?> AlternativaAsync(string nom)
+        {
+            var base_ = LlegirCopia(nom) ?? await LlegirDeEnsAsync(nom) ?? PerfilProvisional(nom);
+            return await CompletaAmbIdescatAsync(base_);
+        }
+
+        // Indicadors d'Idescat (EMEX) que fem servir: (identificador de taula, identificador d'indicador).
+        private const string IdescatPoblacio = "t195|f321";   // Població total (taula "Població. Per sexe")
+        private const string IdescatSuperficie = "t176|f271"; // Superfície en km²
+        private const string IdescatAltitud = "t176|f258";    // Altitud en m
+        private const string IdescatLatitud = "t176|f329";
+        private const string IdescatLongitud = "t176|f328";
+        private static readonly TimeSpan TempsMaximIdescat = TimeSpan.FromSeconds(8);
+
+        /// <summary>
+        /// Si falten habitants, extensió, altitud o centre, els demana a Idescat (que és un servei independent de la
+        /// Diputació). Només omple camps buits: mai sobreescriu una dada que ja tinguem. Si Idescat tampoc respon,
+        /// la pàgina continua amb el que hi ha.
+        /// </summary>
+        private async Task<ApiMunicipiElement?> CompletaAmbIdescatAsync(ApiMunicipiElement? municipi)
+        {
+            if (municipi is null || _idescat is null) return municipi;
+            if (!string.IsNullOrWhiteSpace(municipi.nombre_habitants) && !string.IsNullOrWhiteSpace(municipi.extensio)
+                && !string.IsNullOrWhiteSpace(municipi.altitud) && !string.IsNullOrWhiteSpace(municipi.centre_municipal))
+                return municipi;
+
+            try
+            {
+                using var limit = new CancellationTokenSource(TempsMaximIdescat);
+                var dades = await _idescat.ObtenirDadesMunicipiAsync(limit.Token);
+
+                decimal? Valor(string clau) => dades.Indicadors
+                    .FirstOrDefault(i => $"{i.TaulaId}|{i.IndicadorId}" == clau)?.ValorMunicipi;
+
+                var inv = CultureInfo.InvariantCulture;
+                var omplert = false;
+
+                if (string.IsNullOrWhiteSpace(municipi.nombre_habitants) && Valor(IdescatPoblacio) is { } poblacio)
+                {
+                    municipi.nombre_habitants = decimal.Truncate(poblacio).ToString(inv);
+                    omplert = true;
+                }
+                if (string.IsNullOrWhiteSpace(municipi.extensio) && Valor(IdescatSuperficie) is { } superficie)
+                {
+                    municipi.extensio = superficie.ToString(inv);
+                    omplert = true;
+                }
+                if (string.IsNullOrWhiteSpace(municipi.altitud) && Valor(IdescatAltitud) is { } altitud)
+                {
+                    municipi.altitud = decimal.Truncate(altitud).ToString(inv);
+                    omplert = true;
+                }
+                if (string.IsNullOrWhiteSpace(municipi.centre_municipal)
+                    && Valor(IdescatLatitud) is { } latitud && Valor(IdescatLongitud) is { } longitud)
+                {
+                    municipi.centre_municipal = $"{latitud.ToString(inv)},{longitud.ToString(inv)}";
+                    omplert = true;
+                }
+
+                if (omplert)
+                {
+                    municipi.ComplementatAmbIdescat = true;
+                    _logger.LogInformation("Dades del municipi completades amb Idescat");
+                }
+            }
+            catch (Exception ex)
+            {
+                // Idescat tampoc ha respost: no és motiu per tombar la pàgina.
+                _logger.LogWarning(ex, "No s'han pogut completar les dades del municipi amb Idescat");
+            }
+
+            return municipi;
+        }
 
         /// <summary>
         /// Dades del municipi de la taula <c>ens</c> (que omplen els treballs d'importació de la Diputació).

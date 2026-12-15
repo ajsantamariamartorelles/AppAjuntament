@@ -24,6 +24,11 @@ namespace AppAjuntament.Services.Cursets
         Task<Curset> ActualitzarCursetAsync(int id, CrearCursetRequest request);
         Task CanviarEstatCursetAsync(int id, bool actiu);
 
+        /// <summary>Grups d'exclusivitat (cursets dels quals només es pot assistir a un).</summary>
+        Task<List<GrupExclusiuDto>> GetGrupsExclusiusAsync();
+        /// <summary>Crea un grup d'exclusivitat. Rebutja noms repetits (sense distingir majúscules ni accents).</summary>
+        Task<GrupExclusiuDto> CrearGrupExclusiuAsync(string nom);
+
         Task<List<AlumneDto>> GetAlumnesDeCursetAsync(int cursetId);
         /// <summary>Tots els alumnes per a la gestió web.</summary>
         Task<List<AlumneAdminDto>> GetAlumnesAsync(bool incloureInactius = true);
@@ -38,6 +43,17 @@ namespace AppAjuntament.Services.Cursets
         Task CanviarEstatInscripcioAsync(int alumneId, int cursetId, EstatInscripcio nou);
         /// <summary>Alta manual d'una inscripció (queda admesa directament).</summary>
         Task AfegirInscripcioAsync(int alumneId, int cursetId);
+        /// <summary>Canvia la data de baixa d'una inscripció que ja és de baixa. Delimita fins quan es factura.</summary>
+        Task CanviarDataBaixaAsync(int alumneId, int cursetId, DateTime dataBaixa);
+        /// <summary>
+        /// Dona de baixa una persona admesa amb una data: si és avui o passada, passa a baixa ara; si és futura,
+        /// queda admesa (conserva la plaça i continua a les llistes) fins a aquell dia. Data null = treu la baixa programada.
+        /// </summary>
+        Task ProgramarBaixaAsync(int alumneId, int cursetId, DateTime? dataBaixa);
+        /// <summary>Passa a baixa les inscripcions admeses amb data de baixa ja passada. Torna quantes n'ha canviat.</summary>
+        Task<int> AplicarBaixesProgramadesAsync();
+        /// <summary>Treu del tot una persona d'un curset (p. ex. alta per error). Només si no té assistències ni liquidacions; si no, cal donar-la de baixa.</summary>
+        Task EliminarInscripcioAsync(int alumneId, int cursetId);
 
         /// <summary>Registra una sol·licitud d'inscripció del formulari públic. Torna el nom de l'interessat.</summary>
         Task<string> CrearSollicitudPublicaAsync(SollicitudInscripcioPublicaRequest req);
@@ -121,6 +137,37 @@ namespace AppAjuntament.Services.Cursets
             return CadenciesValides.FirstOrDefault(c => string.Equals(c, cadencia.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
+        // ==================== Grups d'exclusivitat ====================
+
+        public async Task<List<GrupExclusiuDto>> GetGrupsExclusiusAsync()
+        {
+            return await _context.CursetsGrupsExclusius
+                .Select(g => new GrupExclusiuDto { Id = g.Id, Nom = g.Nom, NumCursets = g.Cursets.Count })
+                .OrderBy(g => g.Nom)
+                .ToListAsync();
+        }
+
+        public async Task<GrupExclusiuDto> CrearGrupExclusiuAsync(string nom)
+        {
+            // Espais repetits col·lapsats: "Pilates   2026-27 " i "Pilates 2026-27" són el mateix.
+            var net = string.Join(" ", (nom ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            if (net.Length == 0)
+                throw new ArgumentException("El nom del grup és obligatori.", nameof(nom));
+            if (net.Length > 100)
+                throw new ArgumentException("El nom del grup és massa llarg (màxim 100 caràcters).", nameof(nom));
+
+            var existents = await _context.CursetsGrupsExclusius.Select(g => g.Nom).ToListAsync();
+            var comparador = System.Globalization.CompareInfo.GetCompareInfo("ca-ES");
+            if (existents.Any(e => comparador.Compare(e, net,
+                    System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) == 0))
+                throw new ArgumentException("Ja existeix un grup amb aquest nom (sense distingir majúscules ni accents).", nameof(nom));
+
+            var grup = new GrupExclusiu { Nom = net };
+            _context.CursetsGrupsExclusius.Add(grup);
+            await _context.SaveChangesAsync();
+            return new GrupExclusiuDto { Id = grup.Id, Nom = grup.Nom };
+        }
+
         // ==================== Cursets ====================
 
         public Task<List<CursetDto>> GetCursetsAsync(int? professoraId = null, int? regidorId = null)
@@ -138,6 +185,15 @@ namespace AppAjuntament.Services.Cursets
                     c.DiaSetmana,
                     c.HoraInici,
                     c.HoraFi,
+                    c.DataInici,
+                    c.DataFi,
+                    c.GrupExclusiuId,
+                    Horaris = c.Horaris.Select(h => new HorariCursetDto
+                    {
+                        DiaSetmana = h.DiaSetmana,
+                        HoraInici = h.HoraInici,
+                        HoraFi = h.HoraFi
+                    }).ToList(),
                     c.PreuPerSessioEmpadronat,
                     c.PreuPerSessioNoEmpadronat,
                     c.MaxPlaces,
@@ -148,6 +204,8 @@ namespace AppAjuntament.Services.Cursets
                 .ToListAsync();
 
             var avui = DateTime.Today;
+
+            string TitolDe(string tematica, string nom) => string.IsNullOrWhiteSpace(tematica) ? nom : $"{tematica} - {nom}";
 
             return rows
                 .Select(c =>
@@ -162,6 +220,13 @@ namespace AppAjuntament.Services.Cursets
                         DiaSetmana = c.DiaSetmana,
                         HoraInici = c.HoraInici,
                         HoraFi = c.HoraFi,
+                        Horaris = HorarisCursets.Ordena(c.Horaris),
+                        DataInici = c.DataInici,
+                        DataFi = c.DataFi,
+                        ExclusiuAmb = c.GrupExclusiuId is null
+                            ? new List<string>()
+                            : rows.Where(o => o.GrupExclusiuId == c.GrupExclusiuId && o.Id != c.Id)
+                                .Select(o => TitolDe(o.Tematica, o.Nom)).OrderBy(t => t).ToList(),
                         PreuPerSessioEmpadronat = c.PreuPerSessioEmpadronat,
                         PreuPerSessioNoEmpadronat = c.PreuPerSessioNoEmpadronat,
                         PlacesTotals = c.MaxPlaces,
@@ -193,6 +258,8 @@ namespace AppAjuntament.Services.Cursets
         private static string? FormatDiaHora(Curset? c)
         {
             if (c is null) return null;
+            if (c.Horaris.Count > 0)
+                return HorarisCursets.Text(HorarisCursets.ADto(c.Horaris));
             var dia = c.DiaSetmana.HasValue ? NomsDies[(int)c.DiaSetmana.Value] : null;
             string? hora = c.HoraInici.HasValue
                 ? (c.HoraFi.HasValue
@@ -214,14 +281,14 @@ namespace AppAjuntament.Services.Cursets
         public Task<List<CursetDto>> GetCursetsAdminAsync()
             => QueryCursets(_context.Cursets, null, null);
 
-        private static Task<List<CursetDto>> QueryCursets(IQueryable<Curset> query, int? professoraId, int? regidorId)
+        private static async Task<List<CursetDto>> QueryCursets(IQueryable<Curset> query, int? professoraId, int? regidorId)
         {
             if (professoraId.HasValue)
                 query = query.Where(c => c.ProfessoraId == professoraId.Value);
             if (regidorId.HasValue)
                 query = query.Where(c => c.RegidorId == regidorId.Value);
 
-            return query
+            var cursets = await query
                 .Select(c => new CursetDto
                 {
                     Id = c.Id,
@@ -236,6 +303,16 @@ namespace AppAjuntament.Services.Cursets
                     DiaSetmana = c.DiaSetmana,
                     HoraInici = c.HoraInici,
                     HoraFi = c.HoraFi,
+                    DataInici = c.DataInici,
+                    DataFi = c.DataFi,
+                    GrupExclusiuId = c.GrupExclusiuId,
+                    GrupExclusiuNom = c.GrupExclusiu != null ? c.GrupExclusiu.Nom : null,
+                    Horaris = c.Horaris.Select(h => new HorariCursetDto
+                    {
+                        DiaSetmana = h.DiaSetmana,
+                        HoraInici = h.HoraInici,
+                        HoraFi = h.HoraFi
+                    }).ToList(),
                     Actiu = c.Actiu,
                     NumAlumnes = c.Alumnes.Count(ac => ac.Estat == EstatInscripcio.Admesa),
                     MaxPlaces = c.MaxPlaces,
@@ -252,6 +329,10 @@ namespace AppAjuntament.Services.Cursets
                 .ThenBy(c => c.TipusCursetNom)
                 .ThenBy(c => c.Nom)
                 .ToListAsync();
+
+            foreach (var c in cursets)
+                c.Horaris = HorarisCursets.Ordena(c.Horaris);
+            return cursets;
         }
 
         public async Task<CursetDto?> GetCursetAsync(int id)
@@ -262,7 +343,7 @@ namespace AppAjuntament.Services.Cursets
 
         public async Task<Curset> CrearCursetAsync(CrearCursetRequest request)
         {
-            await ValidarCursetAsync(request);
+            var horaris = await ValidarCursetAsync(request);
 
             var curset = new Curset
             {
@@ -270,9 +351,9 @@ namespace AppAjuntament.Services.Cursets
                 TipusCursetId = request.TipusCursetId,
                 ProfessoraId = request.ProfessoraId,
                 RegidorId = request.RegidorId,
-                DiaSetmana = request.DiaSetmana,
-                HoraInici = request.HoraInici,
-                HoraFi = request.HoraFi,
+                DataInici = request.DataInici?.Date,
+                DataFi = request.DataFi?.Date,
+                GrupExclusiuId = request.GrupExclusiuId,
                 PreuPerSessioEmpadronat = request.PreuPerSessioEmpadronat,
                 PreuPerSessioNoEmpadronat = request.PreuPerSessioNoEmpadronat,
                 MaxPlaces = request.MaxPlaces is > 0 ? request.MaxPlaces : null,
@@ -283,6 +364,7 @@ namespace AppAjuntament.Services.Cursets
                 InscripcioFi = request.InscripcioFi?.Date,
                 UrlInscripcio = Net(request.UrlInscripcio)
             };
+            AplicaHoraris(curset, horaris);
             _context.Cursets.Add(curset);
             await _context.SaveChangesAsync();
             return curset;
@@ -290,18 +372,19 @@ namespace AppAjuntament.Services.Cursets
 
         public async Task<Curset> ActualitzarCursetAsync(int id, CrearCursetRequest request)
         {
-            var curset = await _context.Cursets.FindAsync(id)
+            var curset = await _context.Cursets.Include(c => c.Horaris).FirstOrDefaultAsync(c => c.Id == id)
                 ?? throw new ArgumentException("El curset indicat no existeix.", nameof(id));
 
-            await ValidarCursetAsync(request);
+            var horaris = await ValidarCursetAsync(request);
 
             curset.Nom = request.Nom.Trim();
             curset.TipusCursetId = request.TipusCursetId;
             curset.ProfessoraId = request.ProfessoraId;
             curset.RegidorId = request.RegidorId;
-            curset.DiaSetmana = request.DiaSetmana;
-            curset.HoraInici = request.HoraInici;
-            curset.HoraFi = request.HoraFi;
+            curset.DataInici = request.DataInici?.Date;
+            curset.DataFi = request.DataFi?.Date;
+            curset.GrupExclusiuId = request.GrupExclusiuId;
+            AplicaHoraris(curset, horaris);
             curset.PreuPerSessioEmpadronat = request.PreuPerSessioEmpadronat;
             curset.PreuPerSessioNoEmpadronat = request.PreuPerSessioNoEmpadronat;
             curset.MaxPlaces = request.MaxPlaces is > 0 ? request.MaxPlaces : null;
@@ -326,7 +409,29 @@ namespace AppAjuntament.Services.Cursets
             await _context.SaveChangesAsync();
         }
 
-        private async Task ValidarCursetAsync(CrearCursetRequest request)
+        /// <summary>
+        /// Substitueix les franges del curset per les indicades i en copia la primera als camps
+        /// antics (dia/hora), que continua llegint l'app mòbil ja publicada.
+        /// </summary>
+        private void AplicaHoraris(Curset curset, List<HorariCursetDto> horaris)
+        {
+            foreach (var antic in curset.Horaris.ToList())
+            {
+                curset.Horaris.Remove(antic);
+                if (antic.Id != 0)
+                    _context.CursetsHoraris.Remove(antic);
+            }
+            foreach (var h in horaris)
+                curset.Horaris.Add(new HorariCurset { DiaSetmana = h.DiaSetmana, HoraInici = h.HoraInici, HoraFi = h.HoraFi });
+
+            var primer = horaris.FirstOrDefault();
+            curset.DiaSetmana = primer?.DiaSetmana;
+            curset.HoraInici = primer?.HoraInici;
+            curset.HoraFi = primer?.HoraFi;
+        }
+
+        /// <summary>Valida la petició i en retorna les franges horàries ja normalitzades.</summary>
+        private async Task<List<HorariCursetDto>> ValidarCursetAsync(CrearCursetRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Nom))
                 throw new ArgumentException("El nom del curset és obligatori.", nameof(request));
@@ -348,13 +453,14 @@ namespace AppAjuntament.Services.Cursets
                     throw new ArgumentException("El regidor indicat no existeix o no és del mandat actual.", nameof(request));
             }
 
-            var diaSencer = TimeSpan.FromHours(24);
-            if ((request.HoraInici.HasValue && (request.HoraInici < TimeSpan.Zero || request.HoraInici >= diaSencer)) ||
-                (request.HoraFi.HasValue && (request.HoraFi < TimeSpan.Zero || request.HoraFi >= diaSencer)))
-                throw new ArgumentException("Les hores han d'estar entre 00:00 i 23:59.", nameof(request));
+            if (request.GrupExclusiuId.HasValue &&
+                !await _context.CursetsGrupsExclusius.AnyAsync(g => g.Id == request.GrupExclusiuId.Value))
+                throw new ArgumentException("El grup d'exclusivitat indicat no existeix.", nameof(request));
 
-            if (request.HoraInici.HasValue && request.HoraFi.HasValue && request.HoraFi <= request.HoraInici)
-                throw new ArgumentException("L'hora de fi ha de ser posterior a la d'inici.", nameof(request));
+            var (horaris, errorHoraris) = HorarisCursets.Normalitza(
+                request.Horaris, request.DiaSetmana, request.HoraInici, request.HoraFi);
+            if (errorHoraris != null)
+                throw new ArgumentException(errorHoraris, nameof(request));
 
             if (request.PreuPerSessioEmpadronat < 0 || request.PreuPerSessioNoEmpadronat < 0)
                 throw new ArgumentException("Els preus no poden ser negatius.", nameof(request));
@@ -362,6 +468,12 @@ namespace AppAjuntament.Services.Cursets
             if (request.InscripcioInici.HasValue && request.InscripcioFi.HasValue &&
                 request.InscripcioFi.Value.Date < request.InscripcioInici.Value.Date)
                 throw new ArgumentException("La data de fi d'inscripció ha de ser igual o posterior a la d'inici.", nameof(request));
+
+            if (request.DataInici.HasValue && request.DataFi.HasValue &&
+                request.DataFi.Value.Date < request.DataInici.Value.Date)
+                throw new ArgumentException("La data de fi del curset ha de ser igual o posterior a la d'inici.", nameof(request));
+
+            return horaris;
         }
 
         // ==================== Alumnes ====================
@@ -652,6 +764,7 @@ namespace AppAjuntament.Services.Cursets
                 .Include(x => x.Tercer)
                 .Include(x => x.Cursets).ThenInclude(ac => ac.Curset).ThenInclude(c => c!.TipusCurset)
                 .Include(x => x.Cursets).ThenInclude(ac => ac.Curset).ThenInclude(c => c!.Professora)
+                .Include(x => x.Cursets).ThenInclude(ac => ac.Curset).ThenInclude(c => c!.Horaris)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == id);
 
@@ -736,6 +849,47 @@ namespace AppAjuntament.Services.Cursets
             };
         }
 
+        /// <summary>
+        /// Només es pot assistir a un curset del mateix grup d'exclusivitat (p. ex. Pilates dilluns o dimarts).
+        /// Quan una persona obté plaça en un curset, es retiren (Rebutjada) les seves sol·licituds i llistes
+        /// d'espera en els altres cursets actius i no acabats del grup, i es renumeren les llistes afectades.
+        /// No desa: ho fa qui crida. Retorna quantes inscripcions s'han retirat.
+        /// </summary>
+        private async Task<int> RetiraDeAltresConvocatoriesAsync(IReadOnlyCollection<int> alumneIds, Curset curset)
+        {
+            if (alumneIds.Count == 0 || curset.GrupExclusiuId is null) return 0;
+            var avui = DateTime.Today;
+
+            var altres = await _context.AlumnesCursets
+                .Where(ac => alumneIds.Contains(ac.AlumneId)
+                    && ac.CursetId != curset.Id
+                    && ac.Curset!.GrupExclusiuId == curset.GrupExclusiuId
+                    && ac.Curset.Actiu
+                    && (ac.Curset.DataFi == null || ac.Curset.DataFi >= avui)
+                    && (ac.Estat == EstatInscripcio.Sollicitada || ac.Estat == EstatInscripcio.LlistaEspera))
+                .ToListAsync();
+            if (altres.Count == 0) return 0;
+
+            foreach (var ac in altres)
+            {
+                ac.Estat = EstatInscripcio.Rebutjada;
+                ac.OrdreLlistaEspera = null;
+            }
+
+            // Les llistes d'espera on hi havia gent retirada queden amb forats: es tornen a numerar.
+            foreach (var cursetId in altres.Select(a => a.CursetId).Distinct())
+            {
+                var espera = (await _context.AlumnesCursets.Where(x => x.CursetId == cursetId).ToListAsync())
+                    .Where(x => x.Estat == EstatInscripcio.LlistaEspera)
+                    .OrderBy(x => x.OrdreLlistaEspera ?? int.MaxValue)
+                    .ToList();
+                for (var i = 0; i < espera.Count; i++)
+                    espera[i].OrdreLlistaEspera = i + 1;
+            }
+
+            return altres.Count;
+        }
+
         public async Task CanviarEstatInscripcioAsync(int alumneId, int cursetId, EstatInscripcio nou)
         {
             var ac = await _context.AlumnesCursets
@@ -753,6 +907,8 @@ namespace AppAjuntament.Services.Cursets
                     ac.OrdreLlistaEspera = null;
                     ac.DataBaixa = null;
                     ac.DataAlta = avui;
+                    var cursetAdmes = await _context.Cursets.AsNoTracking().FirstAsync(c => c.Id == cursetId);
+                    await RetiraDeAltresConvocatoriesAsync(new[] { alumneId }, cursetAdmes);
                     if (abansEspera is int pos)
                     {
                         var posteriors = await _context.AlumnesCursets
@@ -786,6 +942,118 @@ namespace AppAjuntament.Services.Cursets
                     break;
                 default:
                     throw new ArgumentException("Estat d'inscripció no vàlid.", nameof(nou));
+            }
+
+            await _context.SaveChangesAsync();
+        }
+
+        /// <summary>Impedeix posar una baixa abans de classes ja liquidades (cal anul·lar la liquidació abans).</summary>
+        private async Task ComprovaLiquidacionsAbansDeBaixaAsync(int alumneId, int cursetId, DateTime data)
+        {
+            var liquidada = await _context.CursetsLiquidacions
+                .Where(l => l.AlumneId == alumneId && l.CursetId == cursetId
+                    && l.Estat != EstatLiquidacio.Anullada && l.PeriodeFi > data)
+                .OrderByDescending(l => l.PeriodeFi)
+                .FirstOrDefaultAsync();
+            if (liquidada != null)
+                throw new ArgumentException(
+                    $"Ja hi ha la liquidació {liquidada.Numero} que arriba fins al {liquidada.PeriodeFi:dd/MM/yyyy}: " +
+                    "anul·la-la abans d'avançar la baixa a una data anterior.");
+        }
+
+        public async Task ProgramarBaixaAsync(int alumneId, int cursetId, DateTime? dataBaixa)
+        {
+            var ac = await _context.AlumnesCursets
+                .FirstOrDefaultAsync(x => x.AlumneId == alumneId && x.CursetId == cursetId)
+                ?? throw new ArgumentException("La inscripció indicada no existeix.");
+
+            if (ac.Estat != EstatInscripcio.Admesa)
+                throw new ArgumentException("Només es pot programar la baixa d'una inscripció admesa.");
+
+            if (dataBaixa is null)
+            {
+                ac.DataBaixa = null;
+                await _context.SaveChangesAsync();
+                return;
+            }
+
+            var data = dataBaixa.Value.Date;
+            if (data < ac.DataAlta.Date)
+                throw new ArgumentException($"La data de baixa no pot ser anterior a l'alta ({ac.DataAlta:dd/MM/yyyy}).");
+
+            if (data <= DateTime.Today)
+            {
+                await ComprovaLiquidacionsAbansDeBaixaAsync(alumneId, cursetId, data);
+                ac.Estat = EstatInscripcio.Baixa;
+                ac.OrdreLlistaEspera = null;
+            }
+            ac.DataBaixa = data;
+            await _context.SaveChangesAsync();
+        }
+
+        public async Task<int> AplicarBaixesProgramadesAsync()
+        {
+            var avui = DateTime.Today;
+            var vencudes = await _context.AlumnesCursets
+                .Where(ac => ac.Estat == EstatInscripcio.Admesa && ac.DataBaixa != null && ac.DataBaixa < avui)
+                .ToListAsync();
+            foreach (var ac in vencudes)
+            {
+                ac.Estat = EstatInscripcio.Baixa;
+                ac.OrdreLlistaEspera = null;
+            }
+            if (vencudes.Count > 0)
+                await _context.SaveChangesAsync();
+            return vencudes.Count;
+        }
+
+        public async Task CanviarDataBaixaAsync(int alumneId, int cursetId, DateTime dataBaixa)
+        {
+            var ac = await _context.AlumnesCursets
+                .FirstOrDefaultAsync(x => x.AlumneId == alumneId && x.CursetId == cursetId)
+                ?? throw new ArgumentException("La inscripció indicada no existeix.");
+
+            if (ac.Estat != EstatInscripcio.Baixa)
+                throw new ArgumentException("Només es pot canviar la data de baixa d'una inscripció que està de baixa.");
+
+            var data = dataBaixa.Date;
+            if (data < ac.DataAlta.Date)
+                throw new ArgumentException($"La data de baixa no pot ser anterior a l'alta ({ac.DataAlta:dd/MM/yyyy}).");
+            if (data > DateTime.Today)
+                throw new ArgumentException("La data de baixa no pot ser futura.");
+
+            // Si s'avança la baixa, no es poden deixar classes ja liquidades per després de la nova data.
+            await ComprovaLiquidacionsAbansDeBaixaAsync(alumneId, cursetId, data);
+
+            ac.DataBaixa = data;
+            await _context.SaveChangesAsync();
+        }
+
+        public async Task EliminarInscripcioAsync(int alumneId, int cursetId)
+        {
+            var ac = await _context.AlumnesCursets
+                .FirstOrDefaultAsync(x => x.AlumneId == alumneId && x.CursetId == cursetId)
+                ?? throw new ArgumentException("La inscripció indicada no existeix.");
+
+            if (await _context.CursetsLiquidacions.AnyAsync(l => l.AlumneId == alumneId && l.CursetId == cursetId
+                    && l.Estat != EstatLiquidacio.Anullada))
+                throw new ArgumentException("Té liquidacions d'aquest curset: no es pot treure. Dona-la de baixa.");
+
+            if (await _context.CursetsAssistencies.AnyAsync(a => a.AlumneId == alumneId && a.Sessio!.CursetId == cursetId))
+                throw new ArgumentException("Té assistències registrades en aquest curset: no es pot treure. Dona-la de baixa.");
+
+            var eraEnEspera = ac.Estat == EstatInscripcio.LlistaEspera;
+            _context.AlumnesCursets.Remove(ac);
+
+            if (eraEnEspera)
+            {
+                // La llista d'espera no ha de quedar amb forats.
+                var espera = (await _context.AlumnesCursets.Where(x => x.CursetId == cursetId).ToListAsync())
+                    .Where(x => x.Estat == EstatInscripcio.LlistaEspera && x.AlumneId != alumneId)
+                    .OrderBy(x => x.OrdreLlistaEspera ?? int.MaxValue)
+                    .ToList();
+                for (var i = 0; i < espera.Count; i++)
+                    espera[i].OrdreLlistaEspera = i + 1;
             }
 
             await _context.SaveChangesAsync();
@@ -825,6 +1093,9 @@ namespace AppAjuntament.Services.Cursets
             {
                 return;
             }
+
+            var cursetAfegit = await _context.Cursets.AsNoTracking().FirstAsync(c => c.Id == cursetId);
+            await RetiraDeAltresConvocatoriesAsync(new[] { alumneId }, cursetAfegit);
 
             await _context.SaveChangesAsync();
         }
@@ -962,14 +1233,45 @@ namespace AppAjuntament.Services.Cursets
                 .Include(ac => ac.Alumne).ThenInclude(a => a!.Tercer)
                 .ToListAsync();
 
+            var sollicitants = totes.Where(ac => ac.Estat == EstatInscripcio.Sollicitada).ToList();
+
+            // Només es pot assistir a un curset del mateix grup d'exclusivitat: qui ja té plaça en un altre
+            // curset (actiu i no acabat) del grup no entra al sorteig i la seva sol·licitud es retira.
+            var idsSollicitants = sollicitants.Select(ac => ac.AlumneId).ToList();
+            var avuiSorteig = DateTime.Today;
+            var jaAdmesosAltres = curset.GrupExclusiuId is null ? new HashSet<int>() : (await _context.AlumnesCursets
+                    .Where(ac => idsSollicitants.Contains(ac.AlumneId)
+                        && ac.CursetId != cursetId
+                        && ac.Curset!.GrupExclusiuId == curset.GrupExclusiuId
+                        && ac.Curset.Actiu
+                        && (ac.Curset.DataFi == null || ac.Curset.DataFi >= avuiSorteig)
+                        && ac.Estat == EstatInscripcio.Admesa)
+                    .Select(ac => ac.AlumneId)
+                    .ToListAsync())
+                .ToHashSet();
+
+            var resultat = new SorteigResultDto();
+            foreach (var ac in sollicitants.Where(ac => jaAdmesosAltres.Contains(ac.AlumneId)))
+            {
+                ac.Estat = EstatInscripcio.Rebutjada;
+                ac.OrdreLlistaEspera = null;
+                resultat.Retirats.Add(ac.Alumne?.Tercer?.NomComplet ?? "(sense persona)");
+            }
+
             // Ordre estable dels sol·licitants: per data de sol·licitud, després per alumne.
-            var candidats = totes
-                .Where(ac => ac.Estat == EstatInscripcio.Sollicitada)
+            var candidats = sollicitants
+                .Where(ac => !jaAdmesosAltres.Contains(ac.AlumneId))
                 .OrderBy(ac => ac.DataSollicitud ?? ac.DataAlta)
                 .ThenBy(ac => ac.AlumneId)
                 .ToList();
             if (candidats.Count == 0)
-                throw new ArgumentException("No hi ha cap sol·licitud pendent per sortejar.");
+            {
+                if (resultat.Retirats.Count > 0)
+                    await _context.SaveChangesAsync();
+                throw new ArgumentException(resultat.Retirats.Count > 0
+                    ? "Totes les sol·licituds pendents eren de persones que ja tenen plaça en un altre curset del mateix grup d'exclusivitat; s'han retirat."
+                    : "No hi ha cap sol·licitud pendent per sortejar.");
+            }
 
             var n = candidats.Count;
             var admesos = totes.Count(ac => ac.Estat == EstatInscripcio.Admesa);
@@ -985,7 +1287,8 @@ namespace AppAjuntament.Services.Cursets
             // Número de tall: posició 1..N a partir de la qual s'adjudiquen les places.
             var numero = new Random().Next(1, n + 1);
             var avui = DateTime.Today;
-            var resultat = new SorteigResultDto { Numero = numero, TotalInscrits = n };
+            resultat.Numero = numero;
+            resultat.TotalInscrits = n;
 
             for (int k = 0; k < n; k++)
             {
@@ -1006,6 +1309,10 @@ namespace AppAjuntament.Services.Cursets
                     resultat.AEspera.Add(nom);
                 }
             }
+
+            // Qui ha obtingut plaça aquí desapareix de les altres convocatòries de la mateixa temàtica.
+            var idsAdmesos = candidats.Where(ac => ac.Estat == EstatInscripcio.Admesa).Select(ac => ac.AlumneId).ToList();
+            resultat.NRetiradesAltresCursets = await RetiraDeAltresConvocatoriesAsync(idsAdmesos, curset);
 
             curset.SorteigNumero = numero;
             curset.SorteigData = avui;

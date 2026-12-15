@@ -129,12 +129,16 @@ namespace AppAjuntament.Models
         public DbSet<PatrimoniIdentificador> PatrimoniIdentificadors { get; set; }
         public DbSet<Tag> Tags { get; set; }
         public DbSet<PatrimoniColeccio> PatrimoniColeccions { get; set; }
+        public DbSet<ClauProteccioDades> ClausProteccioDades { get; set; }
         public DbSet<PatrimoniLocalitzacio> PatrimoniLocalitzacions { get; set; }
+        public DbSet<PatrimoniRuta> PatrimoniRutes { get; set; }
 
         // Cursets (pilates, ioga, zumba... qualsevol tipus de curset)
         public DbSet<TipusCurset> TipusCursets { get; set; }
         public DbSet<Alumne> CursetsAlumnes { get; set; }
         public DbSet<Curset> Cursets { get; set; }
+        public DbSet<HorariCurset> CursetsHoraris { get; set; }
+        public DbSet<GrupExclusiu> CursetsGrupsExclusius { get; set; }
         public DbSet<AlumneCurset> AlumnesCursets { get; set; }
         public DbSet<Sessio> CursetsSessions { get; set; }
         public DbSet<Assistencia> CursetsAssistencies { get; set; }
@@ -1129,6 +1133,11 @@ namespace AppAjuntament.Models
                     .HasForeignKey(c => c.RegidorId)
                     .OnDelete(DeleteBehavior.SetNull);
 
+                entity.HasOne(c => c.GrupExclusiu)
+                    .WithMany(g => g.Cursets)
+                    .HasForeignKey(c => c.GrupExclusiuId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 entity.Property(c => c.PreuPerSessioEmpadronat).HasColumnType("decimal(8,2)");
                 entity.Property(c => c.PreuPerSessioNoEmpadronat).HasColumnType("decimal(8,2)");
                 entity.Property(c => c.CodiLiquidacio).HasMaxLength(16);
@@ -1138,11 +1147,35 @@ namespace AppAjuntament.Models
                 entity.Property(c => c.InscripcioFi).HasColumnType("date");
                 entity.Property(c => c.UrlInscripcio).HasMaxLength(500);
                 entity.Property(c => c.SorteigData).HasColumnType("date");
+                entity.Property(c => c.DataInici).HasColumnType("date");
+                entity.Property(c => c.DataFi).HasColumnType("date");
 
                 entity.HasIndex(c => c.TipusCursetId);
                 entity.HasIndex(c => c.ProfessoraId);
                 entity.HasIndex(c => c.RegidorId);
                 entity.HasIndex(c => c.Actiu);
+            });
+
+            modelBuilder.Entity<GrupExclusiu>(entity =>
+            {
+                entity.ToTable("curs_grups_exclusius");
+                entity.HasKey(g => g.Id);
+                entity.Property(g => g.Nom).IsRequired().HasMaxLength(100);
+                entity.HasIndex(g => g.Nom).IsUnique();
+            });
+
+            modelBuilder.Entity<HorariCurset>(entity =>
+            {
+                entity.ToTable("curs_horaris");
+                entity.HasKey(h => h.Id);
+                entity.Property(h => h.DiaSetmana).HasConversion<int>();
+
+                entity.HasOne(h => h.Curset)
+                    .WithMany(c => c.Horaris)
+                    .HasForeignKey(h => h.CursetId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(h => h.CursetId);
             });
 
             modelBuilder.Entity<AlumneCurset>(entity =>
@@ -1186,7 +1219,7 @@ namespace AppAjuntament.Models
                     .HasForeignKey(s => s.ProfessoraId)
                     .OnDelete(DeleteBehavior.Restrict);
 
-                entity.HasIndex(s => new { s.CursetId, s.Data }).IsUnique();
+                entity.HasIndex(s => new { s.CursetId, s.Data, s.Ordre }).IsUnique();
             });
 
             modelBuilder.Entity<Assistencia>(entity =>

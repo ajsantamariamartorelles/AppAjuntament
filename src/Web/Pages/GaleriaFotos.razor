@@ -272,6 +272,13 @@
                         {
                             <p class="text-muted mb-2">@_fotoLightbox.Descripcio</p>
                         }
+                        @if (_fotoLightbox.CodiReferencia != null)
+                        {
+                            <p class="small mb-2">
+                                <a href="fons-documental/@_fotoLightbox.Id">Fitxa del document</a> ·
+                                Origen: <a href="@_fotoLightbox.UrlFitxaOrigen" target="_blank" rel="noopener">Arxius en Línia, Generalitat de Catalunya</a>
+                            </p>
+                        }
                         <div class="d-flex flex-wrap gap-3 text-muted small">
                             @if (_fotoLightbox.Colleccio != null)
                             {
@@ -340,6 +347,8 @@
 
         _fotografies = await db.ArxiusPatrimoni
             .Where(a => a.PatrimoniId == null && a.VisiblePublic && a.Actiu)
+            // Dels documents importats (del catàleg o només amb transcripció), aquí només hi van les imatges.
+            .Where(a => (a.CodiReferencia == null && a.Transcripcio == null) || a.MimeType.StartsWith("image/"))
             .Include(a => a.Colleccio)
             .Include(a => a.Localitzacio)
             .Include(a => a.Tags)

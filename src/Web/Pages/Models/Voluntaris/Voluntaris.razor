@@ -115,11 +115,11 @@
                 </div>
                 <div class="form-check form-check-inline">
                     <input class="form-check-input" type="checkbox" @bind="mostrarNomesCoordinadors" id="chkCoordinadors">
-                    <label class="form-check-label" for="chkCoordinadors">Nomós coordinadors</label>
+                    <label class="form-check-label" for="chkCoordinadors">Només coordinadors</label>
                 </div>
                 <div class="form-check form-check-inline">
                     <input class="form-check-input" type="checkbox" @bind="mostrarNomesEnllacos" id="chkEnllacos">
-                    <label class="form-check-label" for="chkEnllacos">Nomós enllaóos amb ajuntament</label>
+                    <label class="form-check-label" for="chkEnllacos">Només enllaços amb ajuntament</label>
                 </div>
             </div>
         </div>
@@ -156,7 +156,7 @@
         <div class="card text-center">
             <div class="card-body">
                 <h5 class="card-title text-info">@enllacosAjuntament</h5>
-                <p class="card-text small">Enllaóos Ajuntament</p>
+                <p class="card-text small">Enllaços Ajuntament</p>
             </div>
         </div>
     </div>
@@ -194,7 +194,7 @@
                                     }
                                     @if (voluntari.EsEnllacAjuntament)
                                     {
-                                        <span class="badge enllac-badge ms-1">Enllaó</span>
+                                        <span class="badge enllac-badge ms-1">Enllaç</span>
                                     }
                                 </div>
                             </div>
@@ -218,6 +218,17 @@
                                 <button @onclick="() => VeureDetalls(voluntari.Id)" class="btn btn-outline-info" title="Veure detalls">
                                     <i class="fas fa-eye"></i>
                                 </button>
+                                <a href="/api/pdf/volunteer-agreement/@voluntari.Id" target="_blank" class="btn btn-outline-secondary"
+                                   title="Obrir l'acord d'incorporació amb les seves dades (PDF)">
+                                    <i class="fas fa-file-signature"></i>
+                                </a>
+                                @if (TeColoniesFelines(voluntari))
+                                {
+                                    <a href="/api/pdf/volunteer-form/@voluntari.Id" target="_blank" class="btn btn-outline-secondary"
+                                       title="Obrir la sol·licitud de persona cuidadora amb les seves dades (PDF, colònies felines)">
+                                        <i class="fas fa-paw"></i>
+                                    </a>
+                                }
                                 @if (voluntari.Actiu)
                                 {
                                     <button @onclick="() => DonarDeBaixa(voluntari.Id)" class="btn btn-outline-warning" title="Donar de baixa">
@@ -253,6 +264,9 @@
 @code {
     private List<Voluntari> voluntaris = new();
     private List<AmbitVoluntari> ambitsDisponibles = new();
+    private static bool TeColoniesFelines(Voluntari voluntari) =>
+        voluntari.VoluntarisAmbits.Any(va => va.SubambitVoluntari?.Nom == ReglesVoluntariat.NomSubambitColoniesFelines);
+
     private List<EstatVoluntari> estatsDisponibles = new();
     private List<Ens> ensDisponibles = new();
 
@@ -391,6 +405,7 @@
         {
             var query = Context.Voluntaris
                 .Include(v => v.VoluntarisAmbits).ThenInclude(va => va.AmbitVoluntari)
+                .Include(v => v.VoluntarisAmbits).ThenInclude(va => va.SubambitVoluntari)
                 .Include(v => v.EstatVoluntari)
                 .Include(v => v.Ens)
                 .Include(v => v.Tercer)

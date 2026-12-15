@@ -40,6 +40,10 @@
             <p class="mt-3">Carregant equipaments...</p>
         </div>
     }
+    else if (serveiNoDisponible)
+    {
+        <AvisServeiNoDisponible Detall="Per això no es poden mostrar els equipaments esportius." />
+    }
     else if (complexos.Count == 0)
     {
         <div class="alert alert-info">
@@ -142,6 +146,7 @@
 @code {
     private List<ComplexEsportiu> complexos = [];
     private bool isLoading = true;
+    private bool serveiNoDisponible;
     private bool mapaInicialitzat = false;
 
     private int tipusUnics => complexos
@@ -187,9 +192,15 @@
         try
         {
             isLoading = true;
+            serveiNoDisponible = false;
             mapaInicialitzat = false;
             StateHasChanged();
             complexos = await EquipamentsService.GetComplexosAsync();
+        }
+        catch (DadesNoDisponiblesException)
+        {
+            complexos = [];
+            serveiNoDisponible = true;   // «el servei no respon» no és el mateix que «no hi ha equipaments»
         }
         catch (Exception ex)
         {

@@ -149,12 +149,17 @@ main {
         z-index: 1050;
         display: flex;
         flex-direction: column;
-        transform: translateX(0);
+        transform: translateX(-100%);
         transition: transform 0.3s ease;
     }
 
-    .sidebar.collapsed {
-        transform: translateX(-100%);
+    .sidebar.mobile-open {
+        transform: translateX(0);
+    }
+
+    /* El botó del menú és fix a dalt a l'esquerra: el contingut baixa perquè no el tapi. */
+    article.content {
+        padding-top: 3.75rem;
     }
 
     .sidebar .sidebar-header {

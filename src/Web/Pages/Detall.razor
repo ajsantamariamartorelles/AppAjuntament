@@ -339,6 +339,43 @@ else
                     </div>
                 }
 
+                <!-- Pàgines interactives (p. ex. un mapa històric sobre el mapa actual) -->
+                @foreach (var pagina in patrimoni.Arxius?.Where(EsPaginaInteractiva).OrderBy(a => a.OrdreVisualitzacio).ToList() ?? [])
+                {
+                    <div class="info-card">
+                        <h5>
+                            <i class="bi bi-map"></i> @(pagina.Titol ?? "Mapa interactiu")
+                            <a class="btn btn-sm btn-outline-secondary float-end" href="@pagina.UrlMinio" target="_blank" rel="noopener">
+                                <i class="bi bi-arrows-fullscreen"></i> Pantalla completa
+                            </a>
+                        </h5>
+                        <iframe src="@pagina.UrlMinio" title="@(pagina.Titol ?? "Mapa interactiu")" loading="lazy"
+                                sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+                                style="width:100%; height:560px; border:0; border-radius:8px;"></iframe>
+                    </div>
+                }
+
+                <!-- Vídeos (es carreguen només en prémer «play»: poden pesar centenars de MB) -->
+                @{ var videos = patrimoni.Arxius?.Where(EsVideo).OrderBy(a => a.OrdreVisualitzacio).ThenBy(a => a.NomOriginal).ToList() ?? []; }
+                @if (videos.Count > 0)
+                {
+                    <div class="info-card">
+                        <h5><i class="bi bi-camera-video"></i> Vídeos</h5>
+                        <div class="row g-3">
+                            @foreach (var video in videos)
+                            {
+                                <div class="col-12 col-md-6">
+                                    <video controls preload="none" style="width:100%; border-radius:8px; background:#000;">
+                                        <source src="@video.UrlMinio" type="@video.MimeType" />
+                                        El teu navegador no pot reproduir aquest vídeo.
+                                    </video>
+                                    <div class="small text-muted mt-1">@(video.Titol ?? video.NomOriginal)</div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
                 <!-- Descripció breu -->
                 @if (!string.IsNullOrEmpty(patrimoni.DescripcioBreu))
                 {
@@ -827,7 +864,7 @@ else
                 <!-- Arxius no-imatge (PDFs, documents, etc.) -->
                 @{
                     var arxiusDescàrrega = patrimoni.Arxius?
-                        .Where(a => !a.EsImatge && a.VisiblePublic && a.Actiu && !string.IsNullOrWhiteSpace(a.UrlMinio))
+                        .Where(a => !a.EsImatge && !EsPaginaInteractiva(a) && !EsVideo(a) && a.VisiblePublic && a.Actiu && !string.IsNullOrWhiteSpace(a.UrlMinio))
                         .OrderBy(a => a.NomOriginal)
                         .ToList();
                 }
@@ -990,6 +1027,14 @@ else
             selectedImageIndex = index;
         }
     }
+
+    private static bool EsVideo(AppAjuntament.Models.ArxiuPatrimoni a) =>
+        a.VisiblePublic && a.Actiu && !string.IsNullOrWhiteSpace(a.UrlMinio)
+        && a.MimeType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool EsPaginaInteractiva(AppAjuntament.Models.ArxiuPatrimoni a) =>
+        a.VisiblePublic && a.Actiu && !string.IsNullOrWhiteSpace(a.UrlMinio)
+        && AppAjuntament.Controllers.FonsDocumentalController.EsHtml(a.MimeType);
 
     private static string GetFileIcon(string? mimeType) => mimeType switch
     {

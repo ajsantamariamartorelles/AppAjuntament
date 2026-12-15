@@ -8,7 +8,6 @@
 @inject IJSRuntime JSRuntime
 @inject AppAjuntament.Services.PdfService PdfService
 @inject AppAjuntament.Services.DatabaseLoggerService DbLogger
-@inject AppAjuntament.Services.MinioStorageService MinioStorage
 @implements IDisposable
 
 <div class="screen-header">
@@ -166,17 +165,10 @@ else
                                             <input type="text" class="form-control" @bind="_nouTercer.Poblacio" placeholder="Població" />
                                         </div>
                                         <div class="col-md-12">
-                                            <div class="form-check">
-                                                <input type="checkbox" class="form-check-input" id="autoritzacioVoluntari" @bind="_autoritzacioSignada" />
-                                                <label class="form-check-label" for="autoritzacioVoluntari">
-                                                    Confirmo que la persona ha signat l'autorització de tractament de dades
-                                                    per als serveis de l'Ajuntament. *
-                                                </label>
+                                            <div class="form-text">
+                                                L'autorització de tractament de dades es confirma més endavant, a la fitxa del voluntari,
+                                                quan s'han pujat els documents signats.
                                             </div>
-                                            @if (_nouTercerValidat && !_autoritzacioSignada)
-                                            {
-                                                <div class="text-danger small mt-1">Cal confirmar-ho per poder crear la persona.</div>
-                                            }
                                         </div>
                                     </div>
                                     <div class="d-flex gap-2 mt-3">
@@ -215,6 +207,35 @@ else
                                         <small class="text-muted ms-3"><i class="fas fa-mobile-alt me-1"></i>@_tercerSeleccionat.Telefon</small>
                                     }
                                 </div>
+                            </div>
+                            <div class="mt-3 border-top pt-3">
+                                @if (ReglesVoluntariat.EsRebuda(_tercerSeleccionat.AutoritzacioTractamentSignada, _documentsPendents))
+                                {
+                                    <span class="badge bg-success">
+                                        <i class="fas fa-check me-1"></i>Autorització de tractament de dades signada@(_tercerSeleccionat.DataAutoritzacio is { } dataAutoritzacio ? $" el {dataAutoritzacio:dd/MM/yyyy}" : "")
+                                    </span>
+                                }
+                                else
+                                {
+                                    <div class="form-check">
+                                        <input type="checkbox" class="form-check-input" id="confirmaAutoritzacio" @bind="_confirmaAutoritzacio" disabled="@_documentsPendents" />
+                                        <label class="form-check-label" for="confirmaAutoritzacio">
+                                            La persona ha signat l'autorització de tractament de dades per als serveis de l'Ajuntament.
+                                        </label>
+                                    </div>
+                                    @if (_documentsPendents)
+                                    {
+                                        <div class="form-text text-warning-emphasis">
+                                            <i class="fas fa-lock me-1"></i>@(Id.HasValue
+                                                ? "Es podrà marcar quan s'hagin pujat els documents obligatoris (quadre «Documents»)."
+                                                : "Primer desa el voluntari i puja'n els documents obligatoris.")
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="form-text">Cal tenir-ho marcat per posar el voluntari en estat Actiu.</div>
+                                    }
+                                }
                             </div>
                         }
                     </div>
@@ -337,9 +358,9 @@ else
                         @if (enllacosDisponibles.Any())
                         {
                             <div class="col-md-6">
-                                <label class="form-label">Enllaó amb Ajuntament</label>
+                                <label class="form-label">Enllaç amb Ajuntament</label>
                                 <InputSelect @bind-Value="voluntari.EnllacAjuntamentId" class="form-select">
-                                    <option value="">Sense enllaó</option>
+                                    <option value="">Sense enllaç</option>
                                     @foreach (var enllac in enllacosDisponibles)
                                     {
                                         <option value="@enllac.Id">@enllac.NomComplet</option>
@@ -388,9 +409,15 @@ else
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <div class="form-check">
-                                    <InputCheckbox @bind-Value="voluntari.AcordSignat" class="form-check-input" id="acordSignat" />
+                                    <InputCheckbox @bind-Value="voluntari.AcordSignat" class="form-check-input" id="acordSignat" disabled="@_documentsPendents" />
                                     <label class="form-check-label" for="acordSignat">Acord signat</label>
                                 </div>
+                                @if (_documentsPendents)
+                                {
+                                    <div class="form-text text-warning-emphasis">
+                                        <i class="fas fa-lock me-1"></i>Es podrà marcar quan s'hagin pujat els documents obligatoris.
+                                    </div>
+                                }
                             </div>
                             @if (voluntari.AcordSignat)
                             {
@@ -457,7 +484,7 @@ else
                         }
                         @if (voluntari.EsEnllacAjuntament)
                         {
-                            <span class="badge bg-success">Enllaó amb Ajuntament</span>
+                            <span class="badge bg-success">Enllaç amb Ajuntament</span>
                         }
                     </small>
                 </div>
@@ -471,7 +498,30 @@ else
                     <DocumentsPanel EntityType="@DocumentEntityType.Voluntari"
                                     EntityId="@Id"
                                     TramitCodi="VOLUNTARI_ALTA"
+                                    ExtraRequiredTypeNames="@(TeColoniesFelines ? ReglesDocuments.NomTipusAcordColoniesFelines : null)"
+                                    OnPendentsChanged="@OnDocumentsPendents"
                                     AllowCustomType="false" />
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h6 class="mb-0"><i class="fas fa-file-pdf me-2"></i>Documents amb les dades</h6>
+                </div>
+                <div class="card-body">
+                    <a class="btn btn-outline-danger btn-sm w-100 mb-2" href="/api/pdf/volunteer-agreement/@Id" target="_blank">
+                        <i class="fas fa-file-signature me-2"></i>Acord d'incorporació
+                    </a>
+                    @if (TeColoniesFelines)
+                    {
+                        <a class="btn btn-outline-danger btn-sm w-100 mb-2" href="/api/pdf/volunteer-form/@Id" target="_blank">
+                            <i class="fas fa-paw me-2"></i>Sol·licitud de persona cuidadora (colònies felines)
+                        </a>
+                    }
+                    <div class="form-text">
+                        S'obren en una pestanya nova, amb les dades de la persona ja escrites i llestos per imprimir i signar.
+                        Recorda desar els canvis abans d'obrir-los.
+                    </div>
                 </div>
             </div>
         }
@@ -485,7 +535,7 @@ else
                     <p><strong>Àmbits:</strong> Defineixen l'àmbit d'actuació del voluntari segons les seves funcions.</p>
                     <p><strong>Estats:</strong> Indiquen la situació actual del voluntari en el procés.</p>
                     <p><strong>Coordinador:</strong> Voluntari que coordina a un grup de voluntaris.</p>
-                    <p><strong>Enllaó:</strong> Voluntari que fa d'intermediari amb l'ajuntament.</p>
+                    <p><strong>Enllaç:</strong> Voluntari que fa d'intermediari amb l'ajuntament.</p>
                 </small>
             </div>
         </div>
@@ -509,7 +559,28 @@ else
     private bool _mostrarFormNouTercer = false;
     private bool _nouTercerValidat = false;
     private bool _guardantNouTercer = false;
-    private bool _autoritzacioSignada = false;
+    // Autorització de la persona ja seleccionada, confirmada des d'aquest formulari (es desa en guardar)
+    private bool _confirmaAutoritzacio;
+
+    // Si falta algun document obligatori. Mentre no ho sabem (o si el voluntari és nou) es compta com a que en falten.
+    private bool _documentsPendents = true;
+
+    /// <summary>
+    /// El panell de documents diu si en falta algun d'obligatori. Mentre en falti, res no es pot donar per rebut:
+    /// es desmarca el que s'hagués marcat (es desarà desmarcat) i els quadres de confirmació queden bloquejats.
+    /// </summary>
+    private void OnDocumentsPendents(bool pendents)
+    {
+        _documentsPendents = pendents;
+        if (pendents)
+        {
+            _confirmaAutoritzacio = false;
+            voluntari.AcordSignat = false;
+            voluntari.DataSignaturaAcord = null;
+        }
+    }
+    // Estat que tenia el voluntari en obrir-lo: la documentació només es demana en passar a Actiu
+    private string? _estatInicialNom;
     private string _nouTercerError = "";
     private Tercer _nouTercer = new() { CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
 
@@ -545,6 +616,10 @@ else
         }
     }
     private List<SubambitSelection> subambitsSeleccionatsList = new();
+
+    /// <summary>Només els voluntaris amb el subàmbit «Colònies felines» tenen la sol·licitud per descarregar.</summary>
+    private bool TeColoniesFelines =>
+        Id.HasValue && voluntari.VoluntarisAmbits.Any(va => va.SubambitVoluntari?.Nom == ReglesVoluntariat.NomSubambitColoniesFelines);
 
     private bool estaGuardant = false;
     private bool isLoading = true;
@@ -632,7 +707,7 @@ else
             .OrderBy(e => e.Nom)
             .ToListAsync(_cts.Token);
 
-        // Carregar coordinadors i enllaóos (voluntaris que poden actuar com a tals)
+        // Carregar coordinadors i enllaços (voluntaris que poden actuar com a tals)
         var voluntarisActius = await Context.Voluntaris
             .Where(v => v.Actiu)
             .Include(v => v.VoluntarisAmbits).ThenInclude(va => va.AmbitVoluntari)
@@ -665,6 +740,7 @@ else
             voluntari = voluntariDB;
             // Carregar Tercer vinculat
             _tercerSeleccionat = voluntariDB.Tercer;
+            _estatInicialNom = voluntariDB.EstatVoluntari?.Nom;
             // Carregar àmbits seleccionats
             AmbitsSeleccionats = voluntari.VoluntarisAmbits
                 .Select(va => va.AmbitVoluntariId)
@@ -697,6 +773,41 @@ else
             {
                 await JSRuntime.InvokeVoidAsync("alert", "Cal vincular la persona (Tercer) abans de guardar el voluntari.");
                 return;
+            }
+
+            // Un voluntari es pot crear sense la documentació signada, però no posar-lo en estat Actiu.
+            var estatNom = estatsDisponibles.FirstOrDefault(e => e.Id == voluntari.EstatVoluntariId)?.Nom;
+            var autoritzacioSignada = ReglesVoluntariat.EsRebuda(_tercerSeleccionat.AutoritzacioTractamentSignada || _confirmaAutoritzacio, _documentsPendents);
+            if (ReglesVoluntariat.FaltaDocumentacioPerActivar(estatNom, _estatInicialNom, autoritzacioSignada, _documentsPendents))
+            {
+                await JSRuntime.InvokeVoidAsync("alert", ReglesVoluntariat.MissatgeFaltaDocumentacio);
+                return;
+            }
+
+            // Sense documents no hi ha res rebut; amb documents, l'acord signat porta la data del dia en marcar-lo.
+            if (!ReglesVoluntariat.EsRebuda(voluntari.AcordSignat, _documentsPendents))
+            {
+                voluntari.AcordSignat = false;
+                voluntari.DataSignaturaAcord = null;
+            }
+            else if (voluntari.DataSignaturaAcord == null)
+            {
+                voluntari.DataSignaturaAcord = DateTime.Today;
+            }
+
+            if (_confirmaAutoritzacio && !_documentsPendents && !_tercerSeleccionat.AutoritzacioTractamentSignada)
+            {
+                var persona = await Context.Tercers.FindAsync(new object[] { _tercerSeleccionat.Id }, _cts.Token);
+                if (persona != null)
+                {
+                    persona.AutoritzacioTractamentSignada = true;
+                    persona.DataAutoritzacio = DateTime.Now;
+                    persona.UpdatedAt = DateTime.UtcNow;
+                    await Context.SaveChangesAsync(_cts.Token);
+                    _tercerSeleccionat.AutoritzacioTractamentSignada = true;
+                    _tercerSeleccionat.DataAutoritzacio = persona.DataAutoritzacio;
+                }
+                _confirmaAutoritzacio = false;
             }
 
             // Vincular Tercer al voluntari
@@ -739,10 +850,16 @@ else
             // Actualitzar àmbits seleccionats
             await ActualitzarAmbitsVoluntari(voluntari.Id);
 
-            // Generar PDF si té l'àmbit "Colonies felines"
-            if (AmbitsSeleccionats.Contains(ambitsDisponibles.FirstOrDefault(a => a.Nom == "Colonies felines")?.Id ?? 0))
+            // Un voluntari nou es queda a la seva fitxa, on té els botons per obrir els documents amb les seves dades.
+            if (!Id.HasValue)
             {
-                await JSRuntime.InvokeVoidAsync("open", $"/api/pdf/volunteer-form/{voluntari.Id}", "_blank");
+                var coloniesFelines = subambitsDisponibles.FirstOrDefault(s => s.Nom == ReglesVoluntariat.NomSubambitColoniesFelines);
+                var esColonies = coloniesFelines != null && SubambitsSeleccionats.Contains(coloniesFelines.Id);
+                await JSRuntime.InvokeVoidAsync("alert", esColonies
+                    ? "Voluntari guardat correctament! Ara pots obrir l'acord d'incorporació i la sol·licitud de persona cuidadora amb les seves dades."
+                    : "Voluntari guardat correctament! Ara pots obrir l'acord d'incorporació amb les seves dades.");
+                NavigationManager.NavigateTo($"/voluntaris/editar/{voluntari.Id}", forceLoad: true);
+                return;
             }
 
             // Mostrar missatge d'èxit i redirigir
@@ -871,6 +988,7 @@ else
     private void SeleccionarTercer(Tercer tercer)
     {
         _tercerSeleccionat = tercer;
+        _confirmaAutoritzacio = false;
         voluntari.TercerId = tercer.Id;
         _tercerResultats.Clear();
         _tercerCerca = "";
@@ -881,6 +999,7 @@ else
     private void CanviarTercer()
     {
         _tercerSeleccionat = null;
+        _confirmaAutoritzacio = false;
         // Netejar FK i nav property perquè EF no restauri la relació anterior al guardar
         voluntari.TercerId = null;
         voluntari.Tercer = null;
@@ -903,7 +1022,6 @@ else
         }
         _nouTercerError = "";
         _nouTercerValidat = false;
-        _autoritzacioSignada = false;
         _mostrarFormNouTercer = true;
         StateHasChanged();
     }
@@ -924,8 +1042,7 @@ else
         // Validació mínima
         if (string.IsNullOrWhiteSpace(_nouTercer.Nom) ||
             string.IsNullOrWhiteSpace(_nouTercer.Cognoms) ||
-            string.IsNullOrWhiteSpace(_nouTercer.DNI) ||
-            !_autoritzacioSignada)
+            string.IsNullOrWhiteSpace(_nouTercer.DNI))
         {
             StateHasChanged();
             return;
@@ -951,8 +1068,9 @@ else
             _nouTercer.Email   = _nouTercer.Email?.Trim();
             _nouTercer.Telefon = _nouTercer.Telefon?.Trim();
             _nouTercer.Poblacio = _nouTercer.Poblacio?.Trim();
-            _nouTercer.AutoritzacioTractamentSignada = true;
-            _nouTercer.DataAutoritzacio = DateTime.Now;
+            // Una persona nova encara no té documents pujats: la confirmació es fa després, a la fitxa del voluntari.
+            _nouTercer.AutoritzacioTractamentSignada = false;
+            _nouTercer.DataAutoritzacio = null;
 
             Context.Tercers.Add(_nouTercer);
             await Context.SaveChangesAsync(_cts.Token);

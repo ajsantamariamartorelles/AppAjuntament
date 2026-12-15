@@ -1,0 +1,51 @@
+@page "/seu-e"
+@page "/seu-e-apis"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using AppAjuntament.Models.Api
+
+<PageTitle>Dades obertes de l'Ajuntament</PageTitle>
+
+<div class="container-fluid">
+    <div class="screen-header">
+        <div>
+            <h1 class="h3 mb-0"><i class="fas fa-folder-open me-2 text-primary"></i>Dades obertes de l'Ajuntament</h1>
+            <p class="text-muted mb-0 mt-1">
+                Informació pública que l'Ajuntament comunica a la seu electrònica: pressupostos, plens, contractes, ofertes de feina…
+                Triï un tema per veure-la explicada.
+            </p>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        @foreach (var seccio in SeuECataleg.SeccionsAmbConjunts())
+        {
+            var conjunts = SeuECataleg.ConjuntsDe(seccio.Slug);
+            <div class="col-12 col-md-6 col-xl-4">
+                <NavLink href="@($"/seu-e/{seccio.Slug}")" class="text-decoration-none">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body">
+                            <h2 class="h5 text-body"><i class="fas @seccio.Icona me-2 text-primary"></i>@seccio.Nom</h2>
+                            <p class="text-muted mb-3">@seccio.Descripcio</p>
+                            <ul class="small text-muted ps-3 mb-0">
+                                @foreach (var conjunt in conjunts.Take(4))
+                                {
+                                    <li>@conjunt.Titol</li>
+                                }
+                                @if (conjunts.Count > 4)
+                                {
+                                    <li>i @(conjunts.Count - 4) més…</li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
+                </NavLink>
+            </div>
+        }
+    </div>
+
+    <p class="text-muted small">
+        <i class="fas fa-info-circle me-1"></i>Les dades les publica l'Ajuntament a la
+        <a href="https://dadesobertes.seu-e.cat" target="_blank" rel="noopener">seu electrònica (dades obertes)</a>
+        i aquí es mostren tal com hi són. Només hi surten els temes sobre els quals el municipi ha publicat informació.
+    </p>
+</div>

@@ -5,6 +5,9 @@
 @using Microsoft.Extensions.Options
 @using System.Globalization
 @using System.Text.Json
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
 @inject CkanApiService CkanService
 @inject ILogger<SeuEApiDetail> Logger
 @inject IOptions<AjuntamentSettings> AjuntamentOptions
@@ -78,7 +81,7 @@
         <div class="alert alert-warning" role="alert">
             <i class="fas fa-exclamation-triangle me-2"></i>API no trobada
         </div>
-        <NavLink href="/seu-e-apis" class="btn btn-secondary">
+        <NavLink href="/seu-e" class="btn btn-secondary">
             <i class="fas fa-arrow-left me-2"></i>Tornar
         </NavLink>
     }
@@ -88,11 +91,11 @@
         <div class="api-hero">
             <div class="d-flex align-items-start justify-content-between gap-3">
                 <div>
-                    <div class="hero-title">@currentApi.Nom</div>
-                    <p class="hero-desc">@currentApi.Descripcio</p>
+                    <div class="hero-title">@(conjuntCiutada?.Titol ?? currentApi.Nom)</div>
+                    <p class="hero-desc">@(conjuntCiutada?.Explicacio ?? currentApi.Descripcio)</p>
                 </div>
-                <NavLink href="/seu-e-apis" class="btn btn-light btn-sm flex-shrink-0 mt-1">
-                    <i class="fas fa-arrow-left me-1"></i>Tornar
+                <NavLink href="/seu-e" class="btn btn-light btn-sm flex-shrink-0 mt-1">
+                    <i class="fas fa-arrow-left me-1"></i>Tots els temes
                 </NavLink>
             </div>
         </div>
@@ -115,7 +118,9 @@
             </span>
         </div>
 
-        <!-- Dades de l'API -->
+        <!-- Dades de l'API: si l'API té gràfica, taula i gràfica van una al costat de l'altra (una sobre l'altra en pantalles petites) -->
+        <div class="@(graficaActual != null ? "row g-3 align-items-start" : "")">
+        <div class="@(graficaActual != null ? "col-xl-6" : "")">
         <div class="data-card">
             <div class="data-card-header">
                 <i class="fas fa-table text-primary"></i>Dades disponibles
@@ -142,7 +147,7 @@
                     var priorityFields = GetPriorityFields(currentApi!, visibleFields);
 
                     <small class="text-muted d-block mb-2">
-                        Mostrant @Math.Min(10, apiData.Records.Count) de @apiData.Records.Count registres · Total: @apiData.Total
+                        Es mostren els @Math.Min(10, apiData.Records.Count) més recents de @apiData.Total. Premeu la icona de la primera columna per veure tot el registre.
                     </small>
 
                     <div class="table-responsive">
@@ -150,9 +155,19 @@
                             <thead class="table-light">
                                 <tr>
                                     <th class="small" style="width:2rem;"></th>
-                                    @foreach (var field in priorityFields)
+                                    @if (columnesCiutada.Count > 0)
                                     {
-                                        <th class="small @(LooksLikeCurrencyField(field.Id) ? "text-end" : "")">@GetFriendlyFieldName(field.Id)</th>
+                                        @foreach (var columna in columnesCiutada)
+                                        {
+                                            <th class="small @(columna.Tipus is TipusColumna.Euros or TipusColumna.Numero ? "text-end" : "")">@columna.Etiqueta</th>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        @foreach (var field in priorityFields)
+                                        {
+                                            <th class="small @(LooksLikeCurrencyField(field.Id) ? "text-end" : "")">@GetFriendlyFieldName(field.Id)</th>
+                                        }
                                     }
                                 </tr>
                             </thead>
@@ -166,6 +181,25 @@
                                                 <i class="fas fa-expand-alt"></i>
                                             </button>
                                         </td>
+                                        @if (columnesCiutada.Count > 0)
+                                        {
+                                            @foreach (var columna in columnesCiutada)
+                                            {
+                                                var cela = SeuEFormat.Cela(columna, record);
+                                                <td class="@(columna.Tipus is TipusColumna.Euros or TipusColumna.Numero ? "text-end" : "")">
+                                                    @if (cela.Enllac != null)
+                                                    {
+                                                        <a href="@cela.Enllac" target="_blank" rel="noopener noreferrer" class="small">@cela.Text</a>
+                                                    }
+                                                    else
+                                                    {
+                                                        <small>@cela.Text</small>
+                                                    }
+                                                </td>
+                                            }
+                                        }
+                                        else
+                                        {
                                         @foreach (var field in priorityFields)
                                         {
                                             <td class="@(LooksLikeCurrencyField(field.Id) ? "text-end" : "")">
@@ -185,6 +219,7 @@
                                                 }
                                             </td>
                                         }
+                                        }
                                     </tr>
                                 }
                             </tbody>
@@ -198,6 +233,23 @@
                     </div>
                 }
             </div>
+        </div>
+        </div>
+        @if (graficaActual != null)
+        {
+            <div class="col-xl-6">
+                <div class="data-card">
+                    <div class="data-card-header">
+                        <i class="fas fa-chart-line text-primary"></i>@graficaActual.Titol
+                    </div>
+                    <div class="data-card-body">
+                        <div style="position: relative; height: 340px;">
+                            <canvas id="seue-grafica" role="img" aria-label="@graficaActual.Titol"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
         </div>
 
         <!-- Altres APIs de la mateixa categoria -->
@@ -321,6 +373,9 @@
     public int ApiId { get; set; }
 
     private SeuApiRecord? currentApi = null;
+    // Les columnes explicades del tema; si el conjunt no en té, la taula mostra els camps tècnics com sempre.
+    private IReadOnlyList<ColumnaSeuE> columnesCiutada => conjuntCiutada?.Columnes ?? Array.Empty<ColumnaSeuE>();
+    private ConjuntSeuE? conjuntCiutada => currentApi == null ? null : SeuECataleg.Conjunt(currentApi.Id);
     private List<SeuApiRecord> relatedApis = new();
     private CkanSearchResult? apiData = null;
     private bool isLoading = false;
@@ -329,6 +384,49 @@
     private string municipiNom = string.Empty;
     private string? codiEns;
     private Dictionary<string, object>? selectedRecord = null;
+
+    // Gràfica (només per a les APIs definides a GrafiquesSeuE) i mòdul de JavaScript que la pinta.
+    private DadesGrafica? graficaActual = null;
+    private bool graficaPintada = false;
+    private IJSObjectReference? moduGrafica;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (graficaActual != null && !graficaPintada)
+            {
+                moduGrafica ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/seue-grafica.js");
+                graficaPintada = await moduGrafica.InvokeAsync<bool>("pinta", "seue-grafica", graficaActual);
+            }
+            else if (graficaActual == null && graficaPintada && moduGrafica != null)
+            {
+                await moduGrafica.InvokeVoidAsync("destrueix");
+                graficaPintada = false;
+            }
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            // La gràfica és un afegit: si no es pot pintar (o el circuit s'ha tancat), la taula continua funcionant.
+            Logger.LogWarning(ex, "No s'ha pogut pintar la gràfica de l'API {ApiId}", ApiId);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (moduGrafica != null)
+        {
+            try
+            {
+                await moduGrafica.InvokeVoidAsync("destrueix");
+                await moduGrafica.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or JSException or InvalidOperationException)
+            {
+                // El navegador ja s'ha desconnectat: no hi ha res a netejar.
+            }
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -341,6 +439,7 @@
             totalRecords = -1;
             error = null;
             selectedRecord = null;
+            graficaActual = null;   // la gràfica anterior (si n'hi havia) es destrueix a OnAfterRender
 
             // Carregar API actual quan canvia el paràmetre de ruta
             var allApis = SeuApiCatalog.GetAllApis();
@@ -353,7 +452,7 @@
 
             // Carregar APIs relacionades per categoria
             relatedApis = allApis
-                .Where(a => a.Id != currentApi.Id && a.Categoria == currentApi.Categoria)
+                .Where(a => a.Id != currentApi.Id && a.Categoria == currentApi.Categoria && a.EsVisible)
                 .OrderBy(a => a.Nom)
                 .ToList();
 
@@ -388,6 +487,11 @@
 
             // Carregar total de registres
             totalRecords = apiData.Total;
+
+            // Si l'API té gràfica definida, es construeix amb tots els registres carregats
+            graficaActual = GrafiquesSeuE.Construeix(currentApi.Id, apiData.Records);
+            if (graficaActual != null)
+                graficaPintada = false;   // cal (re)pintar; si no n'hi ha, la gràfica anterior es destrueix a OnAfterRender
         }
         catch (Exception ex)
         {
@@ -402,10 +506,12 @@
 
     private async Task<CkanSearchResult?> LoadFilteredApiData(string resourceId)
     {
+        // Les APIs amb gràfica en necessiten tot l'historial; la taula continua mostrant-ne només 10.
+        var limit = currentApi != null && GrafiquesSeuE.Te(currentApi.Id) ? 200 : 10;
         var filterCandidates = BuildFilterCandidates();
         foreach (var filter in filterCandidates)
         {
-            var filteredResult = await CkanService.GetDatastoreSearch(resourceId, limit: 10, offset: 0, filters: filter);
+            var filteredResult = await CkanService.GetDatastoreSearch(resourceId, limit: limit, offset: 0, filters: filter);
             if (filteredResult?.Records.Any() == true)
             {
                 filteredResult.Records = FilterLocalRecords(filteredResult.Records);
@@ -414,7 +520,7 @@
             }
         }
 
-        var fallback = await CkanService.GetDatastoreSearch(resourceId, limit: 10, offset: 0);
+        var fallback = await CkanService.GetDatastoreSearch(resourceId, limit: limit, offset: 0);
         if (fallback != null)
         {
             fallback.Records = FilterLocalRecords(fallback.Records);

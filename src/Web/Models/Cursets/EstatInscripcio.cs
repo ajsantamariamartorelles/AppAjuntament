@@ -19,7 +19,8 @@ namespace AppAjuntament.Models.Cursets
         /// <summary>Tenia plaça i ha deixat el curset (<see cref="AlumneCurset.DataBaixa"/>).</summary>
         Baixa = 3,
 
-        /// <summary>Sol·licitud descartada pel personal (ni admesa ni a la llista d'espera).</summary>
+        /// <summary>Sol·licitud descartada: pel personal, o automàticament perquè la persona ha obtingut plaça
+        /// en un altre curset del mateix grup d'exclusivitat (només es pot assistir a un). Ni admesa ni a la llista d'espera.</summary>
         Rebutjada = 4
     }
 }

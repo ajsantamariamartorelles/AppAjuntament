@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.Extensions.Options;
 ﻿using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
@@ -74,8 +77,14 @@ if (string.IsNullOrWhiteSpace(rutaClausDp))
     rutaClausDp = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "DataProtection-Keys");
 Directory.CreateDirectory(rutaClausDp);
 builder.Services.AddDataProtection()
-    .SetApplicationName("AppAjuntament")
-    .PersistKeysToFileSystem(new DirectoryInfo(rutaClausDp));
+    .SetApplicationName("AppAjuntament");
+// Les claus manen a la base de dades (no es perden si s'esborra la carpeta de l'aplicació); la carpeta és només una còpia.
+builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp =>
+    new ConfigureOptions<KeyManagementOptions>(opcions =>
+        opcions.XmlRepository = new ClausProteccioDadesRepositori(
+            sp.GetRequiredService<IDbContextFactory<GestorSubvencionsContext>>(),
+            new FileSystemXmlRepository(new DirectoryInfo(rutaClausDp), sp.GetRequiredService<ILoggerFactory>()),
+            sp.GetRequiredService<ILogger<ClausProteccioDadesRepositori>>())));
 
 builder.Services.AddLocalization(options => options.ResourcesPath = "Resources"); // Configura la carpeta de recursos
 
@@ -228,6 +237,12 @@ builder.Services.AddDbContextFactory<GestorSubvencionsContext>(options =>
     options.UseMySql(connectionString, ObtenirVersioMySql(),
         mysql => mysql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null)));
 
+// Còpia permanent de les respostes de les APIs de dades de la Diputació: si cau (error 5xx, timeout), es
+// serveix l'última resposta bona. S'afegeix a tots els clients HTTP, però només actua sobre do.diba.cat,
+// api.diba.cat, gissrv.diba.cat i incendis.diba.cat (vegeu CachePermanentHandler).
+builder.Services.AddTransient<CachePermanentHandler>();
+builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<CachePermanentHandler>());
+
 // Afegir HttpClient per a les crides a l'API amb configuració de timeout i retry policies
 builder.Services.AddHttpClient<ComarcaApiService>(client =>
 {
@@ -354,12 +369,31 @@ builder.Services.AddScoped<IIdescatEmexService, IdescatEmexService>();
 builder.Services.AddScoped<ImportadorSubvencions>();
 builder.Services.AddScoped<PdfService>();
 builder.Services.AddHttpClient<CkanApiService>();
+builder.Services.AddScoped<IEconomiaService, EconomiaService>();
+builder.Services.AddScoped<ISeuEDadesService, SeuEDadesService>();
+// Detall dels anuncis del CIDO (Diputació): ofertes de feina, ajuts i normes, per llegir-los dins l'aplicació.
+// api.diba.cat ja té la còpia permanent del CachePermanentHandler si el servei cau.
+builder.Services.AddHttpClient<AppAjuntament.Services.Cido.ICidoService, AppAjuntament.Services.Cido.CidoService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add("User-Agent", "GestorSubvencions/1.0");
+});
+builder.Services.AddScoped<ITercersRelacionsService, TercersRelacionsService>();
+builder.Services.AddScoped<IRutesService, RutesService>();
 
 // Registrar serveis de Patrimoni
 
-// Registrar el servei MinioStorageService per accés a MinIO
+// Emmagatzematge dels fitxers pujats: a MinIO si està configurat i, si no, al disc del servidor
+// (vegeu EmmagatzematgeFitxers). La resta de l'aplicació només coneix IFileStorage.
 builder.Services.AddScoped<MinioStorageService>();
+builder.Services.AddScoped<DiscStorageService>();
+builder.Services.AddScoped<IFileStorage>(sp =>
+    EmmagatzematgeFitxers.UsaMinio(sp.GetRequiredService<IConfiguration>())
+        ? sp.GetRequiredService<MinioStorageService>()
+        : sp.GetRequiredService<DiscStorageService>());
 builder.Services.AddScoped<IPatrimoniService, PatrimoniService>();
+builder.Services.AddScoped<IImportCatalegService, ImportCatalegService>();
+builder.Services.AddScoped<IImportTranscripcionsService, ImportTranscripcionsService>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddAWSService<IAmazonS3>(); // Per MinIO (S3-compatible)
 
@@ -686,7 +720,10 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseStaticFiles();
+// El servidor de fitxers estàtics no coneix .gpx (traçats de les rutes) i el serviria com a 404.
+var tipusFitxers = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+tipusFitxers.Mappings[".gpx"] = "application/gpx+xml";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = tipusFitxers });
 
 app.UseRouting();
 

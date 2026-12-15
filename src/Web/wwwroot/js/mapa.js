@@ -30,11 +30,8 @@ window.inicialitzarMapa = function(lat, lng) {
         // Crear el mapa
         patrimoniMap = L.map('patrimoni-map').setView([lat, lng], 13);
 
-        // Afegir tiles d'OpenStreetMap
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        }).addTo(patrimoniMap);
+        // Capes base: satèl·lit per defecte, mapa de carrers com a alternativa
+        window.afegirCapesBaseMapa(patrimoniMap);
 
         // Crear grup de markers
         patrimoniMarkersGroup = L.layerGroup().addTo(patrimoniMap);

@@ -25,10 +25,28 @@ namespace AppAjuntament.Models.Cursets
         public int? RegidorId { get; set; }
         public virtual AppAjuntament.Models.Base.Regidor.Regidor? Regidor { get; set; }
 
-        /// <summary>0=Diumenge..6=Dissabte, com System.DayOfWeek.</summary>
+        /// <summary>
+        /// Còpia de la primera franja de <see cref="Horaris"/> (0=Diumenge..6=Dissabte). Es manté
+        /// només perquè l'app mòbil ja publicada, que no coneix <see cref="Horaris"/>, continuï
+        /// mostrant un horari. La font de veritat és <see cref="Horaris"/>.
+        /// </summary>
         public DayOfWeek? DiaSetmana { get; set; }
         public TimeSpan? HoraInici { get; set; }
         public TimeSpan? HoraFi { get; set; }
+
+        /// <summary>Franges horàries setmanals (pot haver-n'hi diverses, també el mateix dia).</summary>
+        public virtual ICollection<HorariCurset> Horaris { get; set; } = new List<HorariCurset>();
+
+        /// <summary>Primer dia del curset. Abans d'aquesta data no es poden crear classes. null = sense data d'inici.</summary>
+        public DateTime? DataInici { get; set; }
+
+        /// <summary>Darrer dia del curset (inclòs). A partir d'aquesta data no es poden crear classes. null = sense data de fi.</summary>
+        public DateTime? DataFi { get; set; }
+
+        /// <summary>Grup d'exclusivitat: els cursets del mateix grup són excloents (només es pot assistir
+        /// a un). null = no és excloent amb cap altre.</summary>
+        public int? GrupExclusiuId { get; set; }
+        public virtual GrupExclusiu? GrupExclusiu { get; set; }
 
         public bool Actiu { get; set; } = true;
 

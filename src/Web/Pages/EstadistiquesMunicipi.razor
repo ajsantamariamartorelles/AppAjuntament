@@ -70,7 +70,7 @@
             {
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-triangle me-2"></i>
-                    Error en carregar les dades estadistiques d'IDESCAT.
+                    No s'han pogut carregar les dades estadístiques d'Idescat.
                 </div>
             }
             else if (dades?.Indicadors?.Any() == true)
@@ -145,12 +145,53 @@
                             </div>
                         </div>
                         <div class="col-12 col-lg-8">
+                            @{ var estructuraEdat = EstructuraEdat.Calcula(dades); }
                             <div class="card shadow-sm h-100">
                                 <div class="card-header bg-white">
-                                    <strong>Comparativa de poblacio total (escala log)</strong>
+                                    <strong>Estructura d'edat (% de la població)</strong>
                                 </div>
-                                <div class="card-body" style="height:320px;">
-                                    <canvas id="populationComparativeChart"></canvas>
+                                <div class="card-body">
+                                    @if (estructuraEdat is null)
+                                    {
+                                        <p class="text-muted mb-0">No hi ha dades d'estructura d'edat disponibles.</p>
+                                    }
+                                    else
+                                    {
+                                        <div class="table-responsive">
+                                            <table class="table table-sm align-middle mb-2">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th>Grup d'edat</th>
+                                                        <th class="text-end">@(dades?.NomMunicipi ?? "Municipi")</th>
+                                                        @if (estructuraEdat.TeComarca)
+                                                        {
+                                                            <th class="text-end">@(dades?.NomComarca ?? "Comarca")</th>
+                                                        }
+                                                        <th class="text-end">@(dades?.NomCatalunya ?? "Catalunya")</th>
+                                                        <th class="text-end">Diferència</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var fila in estructuraEdat.Files)
+                                                    {
+                                                        <tr>
+                                                            <td>@fila.Grup</td>
+                                                            <td class="text-end">@FormatPercentatge(fila.PercentMunicipi)</td>
+                                                            @if (estructuraEdat.TeComarca)
+                                                            {
+                                                                <td class="text-end">@FormatPercentatge(fila.PercentComarca)</td>
+                                                            }
+                                                            <td class="text-end">@FormatPercentatge(fila.PercentCatalunya)</td>
+                                                            <td class="text-end">@FormatDiferencia(fila.DiferenciaPunts)</td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <p class="small text-muted mb-0">
+                                            Pes de cada grup d'edat sobre la població total de cada territori@(string.IsNullOrWhiteSpace(estructuraEdat.Referencia) ? "" : $" ({estructuraEdat.Referencia})"). Diferència en punts percentuals (pp) respecte de Catalunya. Font: Idescat.
+                                        </p>
+                                    }
                                 </div>
                             </div>
                         </div>
@@ -1041,6 +1082,20 @@
         }
 
         return numerador.Value * 100m / denominador.Value;
+    }
+
+    private static readonly CultureInfo CulturaCa = CultureInfo.GetCultureInfo("ca-ES");
+
+    private static string FormatPercentatge(double? valor) =>
+        valor.HasValue ? valor.Value.ToString("N1", CulturaCa) + " %" : "–";
+
+    /// <summary>Diferència en punts percentuals amb signe explícit (+0,5 pp / −0,5 pp).</summary>
+    private static string FormatDiferencia(double? punts)
+    {
+        if (!punts.HasValue) return "–";
+        var arrodonit = Math.Round(punts.Value, 1);
+        if (arrodonit == 0) return "0,0 pp";
+        return (arrodonit > 0 ? "+" : "−") + Math.Abs(arrodonit).ToString("N1", CulturaCa) + " pp";
     }
 
     private static string FormatPercent(decimal? value)

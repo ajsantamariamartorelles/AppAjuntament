@@ -25,7 +25,6 @@ window.renderPopulationDashboard = function (payload) {
     destroyPopulationCharts();
 
     renderSexeChart(payload);
-    renderComparativaChart(payload);
     renderPiramideChart(payload);
 };
 
@@ -105,62 +104,6 @@ function renderSexeChart(payload) {
             plugins: {
                 legend: {
                     position: "bottom"
-                }
-            }
-        }
-    });
-}
-
-function renderComparativaChart(payload) {
-    const canvas = document.getElementById("populationComparativeChart");
-    if (!canvas) {
-        return;
-    }
-
-    const labels = [payload.nomMunicipi || "Municipi", payload.nomComarca || "Comarca", payload.nomCatalunya || "Catalunya"];
-    const values = [payload.municipi?.total ?? 0, payload.comarca?.total ?? 0, payload.catalunya?.total ?? 0];
-    const baseMunicipi = values[0] > 0 ? values[0] : 1;
-
-    window.estadistiquesCharts.comparativa = new Chart(canvas, {
-        type: "bar",
-        data: {
-            labels: labels,
-            datasets: [{
-                label: "Població total",
-                data: values,
-                backgroundColor: ["#0B6E4F", "#F4A259", "#3A86FF"]
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: false
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function (context) {
-                            const value = Number(context.raw || 0);
-                            const ratio = value / baseMunicipi;
-                            return "Població: " + value.toLocaleString("ca-ES") + " (" + ratio.toFixed(1).replace(".", ",") + "x municipi)";
-                        }
-                    }
-                },
-                subtitle: {
-                    display: true,
-                    text: "Escala logarítmica per visualitzar diferències grans"
-                }
-            },
-            scales: {
-                y: {
-                    type: "logarithmic",
-                    min: 1,
-                    ticks: {
-                        callback: function (value) {
-                            return Number(value).toLocaleString("ca-ES");
-                        }
-                    }
                 }
             }
         }

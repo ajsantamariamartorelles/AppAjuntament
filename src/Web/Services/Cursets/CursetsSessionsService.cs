@@ -49,6 +49,14 @@ namespace AppAjuntament.Services.Cursets
         /// <summary>Crea una llista d'assistència (sessió tancada) des de la web. Retorna l'id de la sessió.</summary>
         Task<int> CrearLlistaWebAsync(int cursetId, DateTime data, string? notaSessio, List<AssistenciaAlumneDto> alumnes);
 
+        /// <summary>
+        /// Crea diverses llistes d'assistència d'una tirada: una sessió Tancada per cada
+        /// data, amb tots els alumnes que hi constaven inscrits aquell dia presents per
+        /// defecte. Una data futura o amb sessió ja existent no s'hi toca ni interromp les
+        /// altres; es reporta al resultat.
+        /// </summary>
+        Task<CrearLlistesWebResultDto> CrearLlistesWebAsync(int cursetId, List<DateTime> dates, string? notaSessio);
+
         /// <summary>Elimina una sessió amb la seva assistència, sempre que no estigui liquidada.</summary>
         Task EliminarSessioAsync(int sessioId);
 
@@ -72,27 +80,38 @@ namespace AppAjuntament.Services.Cursets
         {
             var dataSessio = (data ?? DateTime.Now).Date;
 
-            var cursetExisteix = await _context.Cursets.AnyAsync(c => c.Id == cursetId && c.Actiu);
-            if (!cursetExisteix)
-                throw new ArgumentException("El curset indicat no existeix o no està actiu.", nameof(cursetId));
+            var curset = await _context.Cursets.Include(c => c.Horaris)
+                .FirstOrDefaultAsync(c => c.Id == cursetId && c.Actiu)
+                ?? throw new ArgumentException("El curset indicat no existeix o no està actiu.", nameof(cursetId));
 
-            var sessio = await _context.CursetsSessions
-                .FirstOrDefaultAsync(s => s.CursetId == cursetId && s.Data == dataSessio);
+            var delDia = await _context.CursetsSessions
+                .Where(s => s.CursetId == cursetId && s.Data == dataSessio)
+                .OrderBy(s => s.Ordre)
+                .ToListAsync();
+
+            // Si ja hi ha una classe oberta, es continua. Si totes estan tancades però el curset en
+            // té més d'una aquell dia, s'obre la següent; si no, es torna l'última (com abans).
+            var sessio = delDia.FirstOrDefault(s => s.Estat == EstatSessio.Oberta);
+            if (sessio == null && delDia.Count > 0 && delDia.Count >= ClassesPrevistes(curset, dataSessio))
+                sessio = delDia[^1];
 
             if (sessio == null)
             {
+                ComprovaDataFi(curset, dataSessio);
                 sessio = new Sessio
                 {
                     CursetId = cursetId,
                     ProfessoraId = professoraId,
                     Data = dataSessio,
+                    Ordre = delDia.Count == 0 ? 1 : delDia[^1].Ordre + 1,
                     Estat = EstatSessio.Oberta
                 };
                 _context.CursetsSessions.Add(sessio);
                 await _context.SaveChangesAsync();
 
                 var alumnesCurset = await _context.AlumnesCursets
-                    .Where(ac => ac.CursetId == cursetId && ac.Estat == EstatInscripcio.Admesa && ac.Alumne!.Actiu)
+                    .Where(ac => ac.CursetId == cursetId && ac.Estat == EstatInscripcio.Admesa && ac.Alumne!.Actiu
+                        && (ac.DataBaixa == null || ac.DataBaixa >= dataSessio))
                     .Select(ac => ac.AlumneId)
                     .ToListAsync();
 
@@ -109,6 +128,21 @@ namespace AppAjuntament.Services.Cursets
             }
 
             return await CarregarSessioDtoAsync(sessio.Id);
+        }
+
+        /// <summary>Classes previstes aquell dia: una per franja horària d'aquell dia de la setmana (mínim 1).</summary>
+        private static int ClassesPrevistes(Curset curset, DateTime dia) =>
+            Math.Max(1, curset.Horaris.Count(h => h.DiaSetmana == dia.DayOfWeek));
+
+        /// <summary>Impedeix crear classes fora del període del curset (abans de la data d'inici o després de la de fi).</summary>
+        private static void ComprovaDataFi(Curset curset, DateTime dia)
+        {
+            if (curset.DataInici.HasValue && dia.Date < curset.DataInici.Value.Date)
+                throw new ArgumentException(
+                    $"El curset comença el {curset.DataInici.Value:dd/MM/yyyy}: no s'hi poden crear classes abans d'aquesta data.");
+            if (curset.DataFi.HasValue && dia.Date > curset.DataFi.Value.Date)
+                throw new ArgumentException(
+                    $"El curset va acabar el {curset.DataFi.Value:dd/MM/yyyy}: no s'hi poden crear classes a partir d'aquesta data.");
         }
 
         public async Task TancarSessioAsync(int sessioId, GuardarAssistenciaRequest request)
@@ -262,11 +296,14 @@ namespace AppAjuntament.Services.Cursets
             if (dia > DateTime.Today)
                 throw new ArgumentException("No es pot crear una llista amb una data futura.");
 
-            var curset = await _context.Cursets.FirstOrDefaultAsync(c => c.Id == cursetId)
+            var curset = await _context.Cursets.Include(c => c.Horaris).FirstOrDefaultAsync(c => c.Id == cursetId)
                 ?? throw new ArgumentException("El curset indicat no existeix.");
 
-            if (await _context.CursetsSessions.AnyAsync(s => s.CursetId == cursetId && s.Data == dia))
-                throw new ArgumentException("Ja hi ha una llista d'assistència d'aquest curset per a aquesta data.");
+            ComprovaDataFi(curset, dia);
+
+            var jaFetes = await _context.CursetsSessions.Where(s => s.CursetId == cursetId && s.Data == dia).ToListAsync();
+            if (jaFetes.Count >= ClassesPrevistes(curset, dia))
+                throw new ArgumentException("Ja hi ha totes les llistes d'assistència d'aquest curset per a aquesta data.");
 
             // Només s'accepten alumnes que consten apuntats en aquella data.
             var valids = (await GetAlumnesPerLlistaAsync(cursetId, dia)).Select(a => a.AlumneId).ToHashSet();
@@ -277,6 +314,7 @@ namespace AppAjuntament.Services.Cursets
                 CursetId = cursetId,
                 ProfessoraId = curset.ProfessoraId,
                 Data = dia,
+                Ordre = jaFetes.Count == 0 ? 1 : jaFetes.Max(s => s.Ordre) + 1,
                 Estat = EstatSessio.Tancada,
                 NotaSessio = string.IsNullOrWhiteSpace(notaSessio) ? null : notaSessio.Trim(),
                 CreatedAt = ara,
@@ -297,6 +335,50 @@ namespace AppAjuntament.Services.Cursets
             }
             await _context.SaveChangesAsync();
             return sessio.Id;
+        }
+
+        public async Task<CrearLlistesWebResultDto> CrearLlistesWebAsync(int cursetId, List<DateTime> dates, string? notaSessio)
+        {
+            var cursetLot = await _context.Cursets.Include(c => c.Horaris).AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == cursetId)
+                ?? throw new ArgumentException("El curset indicat no existeix.", nameof(cursetId));
+
+            var resultat = new CrearLlistesWebResultDto();
+            var avui = DateTime.Today;
+
+            foreach (var dia in (dates ?? new()).Select(d => d.Date).Distinct().OrderBy(d => d))
+            {
+                if (dia > avui)
+                {
+                    resultat.Errors.Add(new CrearLlistaWebErrorDto { Data = dia, Missatge = "Data futura." });
+                    continue;
+                }
+
+                var existents = await _context.CursetsSessions.CountAsync(s => s.CursetId == cursetId && s.Data == dia);
+                var pendents = ClassesPrevistes(cursetLot, dia) - existents;
+                if (pendents <= 0)
+                {
+                    resultat.JaExistien.Add(dia);
+                    continue;
+                }
+
+                // Una llista per cada classe d'aquell dia que encara no en té.
+                var alumnes = await GetAlumnesPerLlistaAsync(cursetId, dia);
+                try
+                {
+                    for (var i = 0; i < pendents; i++)
+                    {
+                        await CrearLlistaWebAsync(cursetId, dia, notaSessio, alumnes);
+                        resultat.Creades.Add(new CrearLlistaWebItemDto { Data = dia, NumAlumnes = alumnes.Count });
+                    }
+                }
+                catch (ArgumentException ex)
+                {
+                    resultat.Errors.Add(new CrearLlistaWebErrorDto { Data = dia, Missatge = ex.Message });
+                }
+            }
+
+            return resultat;
         }
 
         public async Task EliminarSessioAsync(int sessioId)

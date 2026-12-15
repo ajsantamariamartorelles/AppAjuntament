@@ -16,6 +16,10 @@ namespace AppAjuntament.Models.Cursets
         public virtual AppAjuntament.Models.Base.Usuari.Usuari? Professora { get; set; }
 
         public DateTime Data { get; set; } // Guardat com a DATE (Fluent config: HasColumnType("date"))
+
+        /// <summary>Ordre de la classe dins del dia (1 = primera). Un curset pot tenir
+        /// més d'una classe el mateix dia, en horaris diferents.</summary>
+        public int Ordre { get; set; } = 1;
         public EstatSessio Estat { get; set; } = EstatSessio.Oberta;
         public string? NotaSessio { get; set; }
 

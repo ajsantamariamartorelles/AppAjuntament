@@ -51,9 +51,38 @@ public class CachedMunicipiServiceTests : IDisposable
         Comarca = "Comarca de Prova", Provincia = "Provincia de Prova"
     };
 
-    private CachedMunicipiService Servei(ApiFalsa api, IMemoryCache? cache = null, AjuntamentSettings? config = null, BdProves? bd = null) =>
+    private CachedMunicipiService Servei(ApiFalsa api, IMemoryCache? cache = null, AjuntamentSettings? config = null,
+        BdProves? bd = null, IIdescatEmexService? idescat = null) =>
         new(api, cache ?? new MemoryCache(new MemoryCacheOptions()), NullLogger<CachedMunicipiService>.Instance,
-            config is null ? null : Options.Create(config), bd?.NovaFactoria(), _carpeta);
+            config is null ? null : Options.Create(config), bd?.NovaFactoria(), idescat, _carpeta);
+
+    /// <summary>Idescat de mentida: retorna els indicadors que es demanen i compta les crides.</summary>
+    private sealed class IdescatFals : IIdescatEmexService
+    {
+        public bool Llanca { get; set; }
+        public bool SenseDades { get; set; }
+        public int Crides { get; private set; }
+
+        public Task<AppAjuntament.Models.Idescat.IdescatEmexData> ObtenirDadesMunicipiAsync(CancellationToken cancellationToken = default)
+        {
+            Crides++;
+            if (Llanca) throw new HttpRequestException("Idescat caigut");
+            var dades = new AppAjuntament.Models.Idescat.IdescatEmexData { CodiMunicipi = "000007" };
+            if (SenseDades) return Task.FromResult(dades);
+
+            void Afegeix(string taula, string indicador, decimal valor) =>
+                dades.Indicadors.Add(new AppAjuntament.Models.Idescat.IdescatEmexIndicatorRow
+                    { TaulaId = taula, IndicadorId = indicador, ValorMunicipi = valor });
+
+            Afegeix("t195", "f321", 867m);            // població
+            Afegeix("t176", "f271", 4.51m);           // superfície
+            Afegeix("t176", "f258", 181m);            // altitud
+            Afegeix("t176", "f329", 41.520603m);      // latitud
+            Afegeix("t176", "f328", 2.255158m);       // longitud
+            Afegeix("t192", "f261", 99m);             // una "Superfície" d'una altra taula: no s'ha de fer servir
+            return Task.FromResult(dades);
+        }
+    }
 
     private static void SembraEns(BdProves bd)
     {
@@ -238,6 +267,82 @@ public class CachedMunicipiServiceTests : IDisposable
         var resultat = await Servei(new ApiFalsa { Resposta = null }, config: ConfigAmbEns, bd: bd).ObtindreInfoMunicipiAsync("Poble de Prova");
 
         Assert.True(resultat!.Provisional);
+    }
+
+    [Fact]
+    public async Task Sense_la_diputacio_els_numeros_que_falten_es_completen_amb_idescat()
+    {
+        var idescat = new IdescatFals();
+
+        var resultat = await Servei(new ApiFalsa { Resposta = null }, config: Config, idescat: idescat)
+            .ObtindreInfoMunicipiAsync("Poble de Prova");
+
+        Assert.Equal("867", resultat!.nombre_habitants);
+        Assert.Equal("4.51", resultat.extensio);          // la de la taula t176, no la de t192
+        Assert.Equal("181", resultat.altitud);
+        Assert.Equal("41.520603,2.255158", resultat.centre_municipal);
+        Assert.True(resultat.ComplementatAmbIdescat);
+        Assert.True(resultat.Provisional);                // continua sense contacte: és el perfil de la configuració
+    }
+
+    [Fact]
+    public async Task Idescat_nomes_omple_els_camps_buits_i_mai_sobreescriu()
+    {
+        // La còpia ja porta habitants (1234) però no extensió: Idescat omple l'extensió i respecta els habitants.
+        await Servei(new ApiFalsa { Resposta = Municipi() }).ObtindreInfoMunicipiAsync("Poble de Prova");
+
+        var resultat = await Servei(new ApiFalsa { Resposta = null }, idescat: new IdescatFals())
+            .ObtindreInfoMunicipiAsync("Poble de Prova");
+
+        Assert.Equal("1234", resultat!.nombre_habitants);
+        Assert.Equal("4.51", resultat.extensio);
+        Assert.True(resultat.ComplementatAmbIdescat);
+    }
+
+    [Fact]
+    public async Task Si_la_diputacio_respon_no_es_crida_idescat()
+    {
+        var idescat = new IdescatFals();
+
+        await Servei(new ApiFalsa { Resposta = Municipi() }, idescat: idescat).ObtindreInfoMunicipiAsync("Poble de Prova");
+
+        Assert.Equal(0, idescat.Crides);
+    }
+
+    [Fact]
+    public async Task Si_tampoc_respon_idescat_la_pagina_continua_amb_el_que_hi_ha()
+    {
+        foreach (var idescat in new[] { new IdescatFals { Llanca = true }, new IdescatFals { SenseDades = true } })
+        {
+            var resultat = await Servei(new ApiFalsa { Resposta = null }, config: Config, idescat: idescat)
+                .ObtindreInfoMunicipiAsync("Poble de Prova");
+
+            Assert.NotNull(resultat);
+            Assert.Equal("Poble de Prova", resultat!.municipi_nom);
+            Assert.Null(resultat.nombre_habitants);
+            Assert.False(resultat.ComplementatAmbIdescat);
+        }
+    }
+
+    [Fact]
+    public async Task Mentre_dura_el_fre_no_es_torna_a_cridar_idescat_a_cada_visita()
+    {
+        var idescat = new IdescatFals();
+        var servei = Servei(new ApiFalsa { Resposta = null }, config: Config, idescat: idescat);
+
+        for (var i = 0; i < 5; i++)
+            await servei.ObtindreInfoMunicipiAsync("Poble de Prova");
+
+        Assert.Equal(1, idescat.Crides);
+    }
+
+    [Fact]
+    public async Task Les_dades_d_idescat_no_es_desen_a_la_copia_del_disc()
+    {
+        await Servei(new ApiFalsa { Resposta = null }, config: Config, idescat: new IdescatFals())
+            .ObtindreInfoMunicipiAsync("Poble de Prova");
+
+        Assert.False(Directory.Exists(_carpeta) && Directory.GetFiles(_carpeta, "*.json").Length > 0);
     }
 
     [Fact]

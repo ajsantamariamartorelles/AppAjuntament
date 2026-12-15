@@ -13,10 +13,7 @@ window.inicialitzarMapaPuntsAigua = function (lat, lng) {
         }
 
         puntsAiguaMap = L.map('punts-aigua-map').setView([lat, lng], 14);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        }).addTo(puntsAiguaMap);
+        window.afegirCapesBaseMapa(puntsAiguaMap);
 
         puntsAiguaMarkers = L.layerGroup().addTo(puntsAiguaMap);
         return true;

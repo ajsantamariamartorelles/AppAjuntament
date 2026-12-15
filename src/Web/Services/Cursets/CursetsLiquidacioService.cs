@@ -327,7 +327,7 @@ namespace AppAjuntament.Services.Cursets
 
         private async Task<List<Curset>> CursetsDelPeriodeAsync(List<int>? cursetIds, DateTime dInici, DateTime dFi)
         {
-            var query = _context.Cursets.Include(c => c.TipusCurset).AsQueryable();
+            var query = _context.Cursets.Include(c => c.TipusCurset).Include(c => c.Horaris).AsQueryable();
 
             if (cursetIds is { Count: > 0 })
             {
@@ -573,6 +573,9 @@ namespace AppAjuntament.Services.Cursets
 
         private static string? DiaHoraText(Curset c)
         {
+            if (c.Horaris.Count > 0)
+                return HorarisCursets.Text(HorarisCursets.ADto(c.Horaris));
+
             var dia = c.DiaSetmana.HasValue ? DiesSetmana[(int)c.DiaSetmana.Value] : null;
             string? hores = null;
             if (c.HoraInici.HasValue && c.HoraFi.HasValue)

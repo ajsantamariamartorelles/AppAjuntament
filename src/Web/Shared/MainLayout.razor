@@ -1,4 +1,5 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
 @using AppAjuntament.Resources
 @using AppAjuntament.Services
 @using System.Globalization
@@ -12,13 +13,14 @@
 @inject ILogger<MainLayout> Logger
 
 <div class="page">
-    @if (collapseNavMenu && isMobile)
+    @* Al mòbil el menú és ocult per defecte (CSS) i només s'obre amb mobileOpen: així no hi ha parpelleig abans que el JS detecti la pantalla. Els estils amaguen aquests dos elements a l'escriptori. *@
+    @if (!mobileOpen)
     {
-        <button class="mobile-nav-toggler" @onclick="ToggleNavMenu">
+        <button class="mobile-nav-toggler" @onclick="ToggleNavMenu" aria-label="Obre el menú">
             <span class="navbar-toggler-icon"></span>
         </button>
     }
-    @if (!collapseNavMenu && isMobile)
+    else
     {
         <div class="sidebar-backdrop" @onclick="ToggleNavMenu"></div>
     }
@@ -29,16 +31,19 @@
             </button>
             <a class="navbar-brand" href="">Ajuntament</a>
         </div>
-        <NavMenu OnToggle="ToggleNavMenu" IsCollapsed="collapseNavMenu" />
+        <NavMenu OnToggle="ToggleNavMenu" IsCollapsed="@(!isMobile && collapseNavMenu)" />
     </div>
 
     <main>
-        <div class="top-row px-4">
-            <select @bind="Culture">
-                <option value="ca-ES">Català</option>
-                <option value="es-ES">Castellà</option>
-            </select>
-        </div>
+        @if (MostrarSelectorIdioma)
+        {
+            <div class="top-row px-4">
+                <select @bind="Culture">
+                    <option value="ca-ES">Català</option>
+                    <option value="es-ES">Castellà</option>
+                </select>
+            </div>
+        }
 
         <article class="content px-4">
             @Body
@@ -47,9 +52,35 @@
 </div>
 
 @code {
+    /// <summary>
+    /// El selector de català/castellà està amagat: gairebé tots els textos de la web estan escrits
+    /// directament en català i només uns pocs tenen traducció. Posa-ho a true quan estigui traduït.
+    /// </summary>
+    private const bool MostrarSelectorIdioma = false;
+
     private bool collapseNavMenu = false;
     private bool isMobile = false;
-    private string? NavMenuCssClass => collapseNavMenu ? "collapsed" : null;
+    private bool mobileOpen = false;
+
+    /// <summary>A l'escriptori el menú es plega a una barra d'icones (collapsed); al mòbil s'obre a pantalla completa (mobile-open).</summary>
+    private string? NavMenuCssClass => isMobile
+        ? (mobileOpen ? "mobile-open" : null)
+        : (collapseNavMenu ? "collapsed" : null);
+
+    protected override void OnInitialized()
+    {
+        NavigationManager.LocationChanged += OnLocationChanged;
+    }
+
+    // Tocar un enllaç al mòbil ha de deixar veure la pàgina: el menú, que ocupa tota la pantalla, es tanca.
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (!mobileOpen) return;
+        mobileOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
 
     /// <summary>Pàgines on no s'ha de comprovar l'acceptació (perquè hi porten,
     /// o perquè són les pròpies pàgines legals).</summary>
@@ -102,17 +133,14 @@
         if (firstRender)
         {
             isMobile = await JS.InvokeAsync<bool>("appAjuntament.isMobileViewport");
-            if (isMobile)
-            {
-                collapseNavMenu = true;
-                StateHasChanged();
-            }
+            if (isMobile) StateHasChanged();
         }
     }
 
     private void ToggleNavMenu()
     {
-        collapseNavMenu = !collapseNavMenu;
+        if (isMobile) mobileOpen = !mobileOpen;
+        else collapseNavMenu = !collapseNavMenu;
     }
 
     private string _culture = "ca-ES"; // Sempre començar amb català per defecte

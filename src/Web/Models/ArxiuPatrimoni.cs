@@ -112,6 +112,30 @@ public class ArxiuPatrimoni
     [NotMapped]
     public string? DretsAutor { get; set; }
 
+    /// <summary>
+    /// Codi de referència a Arxius en Línia de la Generalitat. Només el tenen els documents importats,
+    /// i n'indica l'origen: l'adreça de la fitxa es dedueix del codi (<see cref="UrlFitxaOrigen"/>).
+    /// </summary>
+    [MaxLength(50)]
+    [Column("codi_referencia")]
+    public string? CodiReferencia { get; set; }
+
+    /// <summary>Text del document transcrit, per poder-lo llegir i cercar.</summary>
+    [Column("transcripcio")]
+    public string? Transcripcio { get; set; }
+
+    /// <summary>
+    /// Si l'arxiu és només una adreça d'internet (sense fitxer desat al servidor). Els fitxers desats també
+    /// tenen una adreça pública, però és interna i no s'edita.
+    /// </summary>
+    [NotMapped]
+    public bool EsUrlExterna => !string.IsNullOrEmpty(UrlMinio) && string.IsNullOrEmpty(PathMinio);
+
+    [NotMapped]
+    public string? UrlFitxaOrigen =>CodiReferencia is null
+        ? null
+        : "https://arxiusenlinia.cultura.gencat.cat/#/cercaavancada/detallunitat/" + CodiReferencia;
+
     // Organització
     [Column("es_principal")]
     public bool EsPrincipal { get; set; } = false;

@@ -98,6 +98,22 @@ namespace AppAjuntament.Models.Cursets.Dto
 
     // ==================== Cursets ====================
 
+    /// <summary>Una franja horària setmanal d'un curset.</summary>
+    public class HorariCursetDto
+    {
+        public DayOfWeek DiaSetmana { get; set; }
+        public TimeSpan HoraInici { get; set; }
+        public TimeSpan? HoraFi { get; set; }
+    }
+
+    /// <summary>Grup de cursets excloents entre si (només es pot assistir a un).</summary>
+    public class GrupExclusiuDto
+    {
+        public int Id { get; set; }
+        public string Nom { get; set; } = string.Empty;
+        public int NumCursets { get; set; }
+    }
+
     public class CursetDto
     {
         public int Id { get; set; }
@@ -109,9 +125,19 @@ namespace AppAjuntament.Models.Cursets.Dto
         public string ProfessoraNom { get; set; } = string.Empty;
         public int? RegidorId { get; set; }
         public string? RegidorNom { get; set; }
+        /// <summary>Primera franja horària (compatibilitat amb l'app ja publicada); l'horari complet és <see cref="Horaris"/>.</summary>
         public DayOfWeek? DiaSetmana { get; set; }
         public TimeSpan? HoraInici { get; set; }
         public TimeSpan? HoraFi { get; set; }
+        /// <summary>Franges horàries setmanals (pot haver-n'hi diverses, també el mateix dia).</summary>
+        public List<HorariCursetDto> Horaris { get; set; } = new();
+        /// <summary>Primer dia del curset (null = sense data d'inici).</summary>
+        public DateTime? DataInici { get; set; }
+        /// <summary>Darrer dia del curset (null = sense data de fi).</summary>
+        public DateTime? DataFi { get; set; }
+        /// <summary>Grup d'exclusivitat (null = no és excloent amb cap altre curset).</summary>
+        public int? GrupExclusiuId { get; set; }
+        public string? GrupExclusiuNom { get; set; }
         public bool Actiu { get; set; }
         public int NumAlumnes { get; set; }
         /// <summary>Nombre màxim de places (null = sense límit).</summary>
@@ -142,9 +168,18 @@ namespace AppAjuntament.Models.Cursets.Dto
         public int ProfessoraId { get; set; }
         /// <summary>Regidor responsable del curset (opcional).</summary>
         public int? RegidorId { get; set; }
+        /// <summary>Només per compatibilitat: si <see cref="Horaris"/> és buit, es fa servir com a única franja.</summary>
         public DayOfWeek? DiaSetmana { get; set; }
         public TimeSpan? HoraInici { get; set; }
         public TimeSpan? HoraFi { get; set; }
+        /// <summary>Franges horàries setmanals del curset (pot haver-n'hi diverses, també el mateix dia).</summary>
+        public List<HorariCursetDto> Horaris { get; set; } = new();
+        /// <summary>Primer dia del curset (null = sense data d'inici).</summary>
+        public DateTime? DataInici { get; set; }
+        /// <summary>Darrer dia del curset (null = sense data de fi).</summary>
+        public DateTime? DataFi { get; set; }
+        /// <summary>Grup d'exclusivitat triat de la llista (null = cap).</summary>
+        public int? GrupExclusiuId { get; set; }
         public decimal PreuPerSessioEmpadronat { get; set; }
         public decimal PreuPerSessioNoEmpadronat { get; set; }
         /// <summary>Nombre màxim de places (null = sense límit).</summary>
@@ -175,6 +210,12 @@ namespace AppAjuntament.Models.Cursets.Dto
         public DayOfWeek? DiaSetmana { get; set; }
         public TimeSpan? HoraInici { get; set; }
         public TimeSpan? HoraFi { get; set; }
+        public List<HorariCursetDto> Horaris { get; set; } = new();
+        public DateTime? DataInici { get; set; }
+        public DateTime? DataFi { get; set; }
+        /// <summary>Títols dels altres cursos que són excloents amb aquest (només es pot assistir a un):
+        /// si hi ha plaça en un, la persona queda fora dels altres. Buit si no és excloent amb cap.</summary>
+        public List<string> ExclusiuAmb { get; set; } = new();
         public decimal PreuPerSessioEmpadronat { get; set; }
         public decimal PreuPerSessioNoEmpadronat { get; set; }
         /// <summary>Places totals ofertes (null = sense límit definit). Informatiu: l'adjudicació
@@ -448,6 +489,10 @@ namespace AppAjuntament.Models.Cursets.Dto
         public int NAEspera { get; set; }
         public List<string> Admesos { get; set; } = new();
         public List<string> AEspera { get; set; } = new();
+        /// <summary>Sol·licitants que ja tenien plaça en un altre curset del mateix grup d'exclusivitat: no entren al sorteig i es retiren.</summary>
+        public List<string> Retirats { get; set; } = new();
+        /// <summary>Sol·licituds i llistes d'espera d'altres cursets que s'han retirat perquè els admesos ja tenen plaça aquí.</summary>
+        public int NRetiradesAltresCursets { get; set; }
     }
 
     // ==================== Sessions / Assistència ====================
@@ -499,6 +544,39 @@ namespace AppAjuntament.Models.Cursets.Dto
         public DateTime Data { get; set; }
         public string? NotaSessio { get; set; }
         public List<AssistenciaAlumneDto> Alumnes { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Crea diverses llistes d'assistència d'una tirada per a un mateix curset (una sessió
+    /// Tancada per data, amb els alumnes que hi constaven inscrits aquell dia marcats
+    /// presents). Pensat per posar al dia sessions no registrades en el seu moment, p. ex.
+    /// per justificar la factura d'un proveïdor extern.
+    /// </summary>
+    public class CrearLlistesWebRequest
+    {
+        public List<DateTime> Dates { get; set; } = new();
+        public string? NotaSessio { get; set; }
+    }
+
+    /// <summary>Resultat de <see cref="CrearLlistesWebRequest"/>: què s'ha fet amb cada data demanada.</summary>
+    public class CrearLlistesWebResultDto
+    {
+        public List<CrearLlistaWebItemDto> Creades { get; set; } = new();
+        /// <summary>Dates on ja hi havia una sessió d'aquest curset: no s'han tocat.</summary>
+        public List<DateTime> JaExistien { get; set; } = new();
+        public List<CrearLlistaWebErrorDto> Errors { get; set; } = new();
+    }
+
+    public class CrearLlistaWebItemDto
+    {
+        public DateTime Data { get; set; }
+        public int NumAlumnes { get; set; }
+    }
+
+    public class CrearLlistaWebErrorDto
+    {
+        public DateTime Data { get; set; }
+        public string Missatge { get; set; } = string.Empty;
     }
 
     /// <summary>Una fila d'assistència d'un alumne a una sessió concreta.</summary>

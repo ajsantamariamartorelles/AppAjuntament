@@ -148,6 +148,16 @@ public class EquipamentsEsportiusService
                 };
             }).OrderBy(c => c.Nom).ToList();
         }
+        catch (DadesNoDisponiblesException ex)
+        {
+            await _dbLogger.LogWarningAsync($"Equipaments esportius no disponibles: {ex.Message}", "GetComplexosAsync");
+            throw;   // la pàgina ho ha de poder distingir d'un municipi sense equipaments
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException)
+        {
+            await _dbLogger.LogWarningAsync($"Equipaments esportius no disponibles: {ex.Message}", "GetComplexosAsync");
+            throw new DadesNoDisponiblesException("No s'ha pogut connectar amb el servei de la Diputació.", ex);
+        }
         catch (Exception ex)
         {
             await _dbLogger.LogWarningAsync($"Error obtenint equipaments esportius: {ex.Message}", "GetComplexosAsync");
@@ -158,7 +168,8 @@ public class EquipamentsEsportiusService
     private async Task<List<T>> FetchElementsAsync<T>(string url)
     {
         var response = await _httpClient.GetAsync(url);
-        if (!response.IsSuccessStatusCode) return [];
+        if (!response.IsSuccessStatusCode)
+            throw new DadesNoDisponiblesException($"La Diputació ha respost {(int)response.StatusCode}.");
 
         var content = await response.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(content);

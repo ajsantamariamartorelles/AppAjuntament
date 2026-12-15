@@ -1,0 +1,176 @@
+/* Frase clau: el primer que es llegeix de cada conjunt. Gran, amb una icona de color que diu si la notícia és bona o mereix atenció. */
+.seue-clau {
+    display: flex;
+    gap: 0.85rem;
+    align-items: flex-start;
+    padding: 0.9rem 1.1rem;
+    border-radius: 0.5rem;
+    background: #f1f5fb;
+    margin-bottom: 1rem;
+}
+
+.seue-clau-icona {
+    font-size: 1.6rem;
+    line-height: 1.35;
+    color: #0d6efd;
+}
+
+.seue-clau-text {
+    margin: 0;
+    font-size: 1.15rem;
+    line-height: 1.45;
+    color: #1d2733;
+}
+
+.seue-bo { background: #eaf6ef; }
+.seue-bo .seue-clau-icona { color: #198754; }
+
+.seue-atencio { background: #fff6e5; }
+.seue-atencio .seue-clau-icona { color: #d98200; }
+
+.seue-dolent { background: #fdecee; }
+.seue-dolent .seue-clau-icona { color: #dc3545; }
+
+.seue-grafic {
+    position: relative;
+    width: 100%;
+}
+
+.seue-resum {
+    cursor: pointer;
+}
+
+/* Llista visual: cada element és una fila amb el títol, la data, etiquetes d'estat i un botó que diu què fa l'enllaç. */
+.seue-llista {
+    margin: 0 0 0.25rem;
+    border: 1px solid #dee2e6;
+    border-radius: 0.5rem;
+    overflow: hidden;
+}
+
+.seue-element {
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.seue-element-fila {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* Fitxa desplegable: tot el que cal saber d'un element sense sortir de l'aplicació. */
+.seue-detall {
+    margin-top: 0.6rem;
+    padding: 0.6rem 0.9rem;
+    background: #f8f9fa;
+    border-radius: 0.4rem;
+}
+
+.seue-detall > summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #0d6efd;
+}
+
+.seue-explicacio {
+    margin: 0.6rem 0;
+    line-height: 1.5;
+    color: #1d2733;
+}
+
+.seue-detalls { margin: 0; }
+
+.seue-detalls-fila {
+    display: grid;
+    grid-template-columns: minmax(9rem, 14rem) 1fr;
+    gap: 0.75rem;
+    padding: 0.35rem 0;
+    border-top: 1px solid #e9ecef;
+}
+
+.seue-detalls-fila dt {
+    font-weight: 600;
+    color: #495057;
+}
+
+.seue-detalls-fila dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+    .seue-detalls-fila { grid-template-columns: 1fr; gap: 0.1rem; }
+}
+
+.seue-element:last-child { border-bottom: 0; }
+
+.seue-element-cos { min-width: 0; }
+
+.seue-element-titol {
+    font-weight: 600;
+    color: #1d2733;
+    overflow-wrap: anywhere;
+}
+
+.seue-element-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.6rem;
+    align-items: center;
+    margin-top: 0.2rem;
+    font-size: 0.85rem;
+}
+
+.seue-element-data { color: #6c757d; }
+
+.seue-element-boto { white-space: nowrap; flex: none; }
+
+.seue-element-accions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    justify-content: flex-end;
+}
+
+/* Anuncis publicats d'un procés: una línia per fase, amb la data i l'etapa. */
+.seue-documents { margin-top: 0.9rem; }
+
+.seue-documents-titol {
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 0.3rem;
+}
+
+.seue-document {
+    padding: 0.45rem 0;
+    border-top: 1px solid #e9ecef;
+}
+
+.seue-document-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.6rem;
+    align-items: center;
+    margin-bottom: 0.15rem;
+    font-size: 0.85rem;
+}
+
+.seue-etiqueta {
+    padding: 0.1rem 0.55rem;
+    border-radius: 1rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #e9ecef;
+    color: #495057;
+}
+
+.seue-etiqueta-bo { background: #d5eddf; color: #146c43; }
+.seue-etiqueta-atencio { background: #ffe9c2; color: #8a5300; }
+.seue-etiqueta-dolent { background: #f9d6da; color: #a52834; }
+
+@media (max-width: 575.98px) {
+    .seue-element-fila { flex-direction: column; align-items: flex-start; }
+}

@@ -154,13 +154,24 @@ else if (municipi == null)
 }
 else
 {
-    @if (municipi.Provisional)
+    @if (municipi.Provisional || municipi.ComplementatAmbIdescat)
     {
         <div class="alert alert-info d-flex align-items-center justify-content-between" role="status">
             <span>
                 <i class="fas fa-info-circle me-2"></i>
-                Les dades detallades del municipi (habitants, contacte…) no estan disponibles ara mateix perquè el servei de la
-                Diputació de Barcelona no respon. Es tornaran a mostrar quan es recuperi.
+                @if (municipi.Provisional)
+                {
+                    <text>Les dades detallades del municipi (contacte…) no estan disponibles ara mateix perquè el servei de la
+                    Diputació de Barcelona no respon. Es tornaran a mostrar quan es recuperi.</text>
+                }
+                else
+                {
+                    <text>El servei de la Diputació de Barcelona no respon ara mateix; es mostren les últimes dades que tenim.</text>
+                }
+                @if (municipi.ComplementatAmbIdescat)
+                {
+                    <text> La població, l'extensió i l'altitud provenen d'Idescat.</text>
+                }
             </span>
             <button class="btn btn-outline-primary btn-sm ms-3 text-nowrap" @onclick="RetryCarregarDades" disabled="@carregant">
                 <i class="fas fa-redo me-1"></i>Tornar a intentar
