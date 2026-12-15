@@ -11,7 +11,7 @@
 @using AppAjuntament.Models.Documents
 @using System.Text
 @inject IDbContextFactory<GestorSubvencionsContext> DbContextFactory
-@inject MinioStorageService MinioStorage
+@inject IFileStorage Fitxers
 @inject IJSRuntime JS
 
 <div class="documents-panel">
@@ -204,6 +204,19 @@
     /// <summary>Llista d'IDs de tipus de documents obligatoris.</summary>
     [Parameter] public List<int>? RequiredTypes { get; set; }
 
+    /// <summary>
+    /// Noms de tipus de document (separats per «;») que, a més dels del tràmit, són obligatoris en aquest cas concret
+    /// (p. ex. «Acord colònies felines» per a un voluntari de gats). És un text i no una llista perquè Blazor només
+    /// torna a carregar el panell si el valor canvia de debò.
+    /// </summary>
+    [Parameter] public string? ExtraRequiredTypeNames { get; set; }
+
+    /// <summary>
+    /// S'invoca amb «true» quan falta algun document obligatori i amb «false» quan no en falta cap; la primera vegada
+    /// en acabar de carregar i després cada cop que canvia (en pujar o eliminar un document).
+    /// </summary>
+    [Parameter] public EventCallback<bool> OnPendentsChanged { get; set; }
+
     private List<Document> _documents = [];
     private List<TipusDocument> _tipusDocuments = [];
     private bool _loading = true;
@@ -216,8 +229,19 @@
     private bool _isTipusPersonalitzat = false;
     private HashSet<int> _requiredTypeIds = [];
 
+    private string? _ultimaClau;
+    private bool? _ultimPendents;
+
     protected override async Task OnParametersSetAsync()
     {
+        // Els paràmetres de tipus complex (com la crida OnPendentsChanged) fan que Blazor torni a entregar-los a cada
+        // renderitzat de la pàgina: només es recarrega si ha canviat res del que determina què es mostra.
+        var clau = string.Join("|", EntityType, EntityId, TramitCodi, ExtraRequiredTypeNames, ReadOnly,
+            string.Join(",", AllowedDocumentTypes ?? []), string.Join(",", AllowedDocumentTypeNames ?? []),
+            string.Join(",", RequiredTypes ?? []));
+        if (clau == _ultimaClau) return;
+        _ultimaClau = clau;
+
         await CarregarDocuments();
     }
 
@@ -289,6 +313,9 @@
                 _requiredTypeIds = RequiredTypes?.ToHashSet() ?? [];
             }
 
+            _requiredTypeIds = ReglesDocuments.IdsObligatoris(
+                _requiredTypeIds, _tipusDocuments.Select(t => (t.Id, t.Nom)), ExtraRequiredTypeNames);
+
             if (EntityId.HasValue && EntityId.Value > 0)
             {
                 _documents = await db.Documents
@@ -311,6 +338,19 @@
         {
             _loading = false;
         }
+
+        await NotificaPendentsAsync();
+    }
+
+    /// <summary>Diu a la pàgina si falten documents obligatoris (si no s'ha pogut carregar, es compta com a que en falten).</summary>
+    private async Task NotificaPendentsAsync()
+    {
+        var pendents = _errorCarrega != null
+            || (!ReadOnly && _requiredTypeIds.Any() && GetDocumentsObligatorisFalten().Any());
+        if (_ultimPendents == pendents) return;
+
+        _ultimPendents = pendents;
+        await OnPendentsChanged.InvokeAsync(pendents);
     }
 
     private void OnTipusCanviat()
@@ -356,12 +396,12 @@
 
         try
         {
-            // Construir objectKey: EntityType/EntityId/nom_original
+            // Construir objectKey: carpeta del tipus (voluntaris, armes…) / Id / data_nom_original
             var safeName = Path.GetFileName(_fileSeleccionat.Name);
-            var objectKey = $"{EntityType}/{EntityId}/{DateTime.UtcNow:yyyyMMddHHmmss}_{safeName}";
+            var objectKey = $"{DocumentEntityType.Carpeta(EntityType)}/{EntityId}/{DateTime.UtcNow:yyyyMMddHHmmss}_{safeName}";
 
             using var stream = _fileSeleccionat.OpenReadStream(maxAllowedSize: 20 * 1024 * 1024); // 20 MB
-            await MinioStorage.UploadFileAsync(objectKey, stream, _fileSeleccionat.ContentType);
+            await Fitxers.UploadFileAsync(objectKey, stream, _fileSeleccionat.ContentType);
 
             var document = new Document
             {
@@ -402,7 +442,7 @@
     {
         try
         {
-            var stream = await MinioStorage.GetFileAsync(doc.PathMinio);
+            var stream = await Fitxers.GetFileAsync(doc.PathMinio);
             if (stream == null) return;
 
             using var ms = new MemoryStream();
@@ -426,7 +466,7 @@
 
         try
         {
-            await MinioStorage.DeleteFileAsync(doc.PathMinio);
+            await Fitxers.DeleteFileAsync(doc.PathMinio);
 
             await using (var db = await DbContextFactory.CreateDbContextAsync())
             {
@@ -439,6 +479,9 @@
             }
 
             _documents.Remove(doc);
+
+            // Si això fa que en falti algun d'obligatori, la pàgina ho ha de saber per tornar a bloquejar les confirmacions.
+            await NotificaPendentsAsync();
         }
         catch (Exception ex)
         {
