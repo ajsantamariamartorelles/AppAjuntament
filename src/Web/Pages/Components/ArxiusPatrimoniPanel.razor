@@ -1,7 +1,7 @@
 @using Microsoft.EntityFrameworkCore
 @using AppAjuntament.Services
 @inject IDbContextFactory<GestorSubvencionsContext> DbContextFactory
-@inject MinioStorageService MinioStorage
+@inject IFileStorage Fitxers
 @inject IJSRuntime JS
 
 <div class="arxius-patrimoni-panel">
@@ -62,17 +62,18 @@
                     {
                         <!-- Mode fitxer -->
                         <div class="col-12">
-                            <InputFile OnChange="FileSeleccionat" class="form-control form-control-sm"
-                                       accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.mp4,.avi,.mov,.mp3,.wav" />
+                            <InputFile @key="_clauInput" OnChange="FileSeleccionat" multiple class="form-control form-control-sm"
+                                       accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.mp4,.avi,.mov,.mp3,.wav,.html,.htm" />
                         </div>
                         <div class="col-12">
-                            <input type="text" class="form-control form-control-sm" placeholder="Títol (opcional)"
-                                   @bind="_titol" maxlength="200" />
+                            <input type="text" class="form-control form-control-sm"
+                                   placeholder="@(_fitxers.Count > 1 ? "Títol (només si en puges un; si no, el nom del fitxer)" : "Títol (opcional)")"
+                                   @bind="_titol" maxlength="200" disabled="@(_fitxers.Count > 1)" />
                         </div>
                         <div class="col-12">
                             <button type="button" class="btn btn-sm btn-primary w-100"
                                     @onclick="PujarArxiu"
-                                    disabled="@(_fileSeleccionat == null || _pujant || _tipusSeleccionat == 0)">
+                                    disabled="@(_fitxers.Count == 0 || _pujant || _tipusSeleccionat == 0)">
                                 @if (_pujant)
                                 {
                                     <span class="spinner-border spinner-border-sm me-1"></span>
@@ -81,7 +82,7 @@
                                 {
                                     <i class="fas fa-upload me-1"></i>
                                 }
-                                Pujar
+                                @(_pujant ? $"Pujant {_pujats} de {_fitxers.Count}…" : _fitxers.Count > 1 ? $"Pujar {_fitxers.Count} fitxers" : "Pujar")
                             </button>
                         </div>
                     }
@@ -249,7 +250,7 @@
                             }
                         </select>
                     </div>
-                    @if (!string.IsNullOrEmpty(_editant.UrlMinio))
+                    @if (_editant.EsUrlExterna)
                     {
                         <div class="mb-3">
                             <label class="form-label">URL</label>
@@ -309,7 +310,9 @@
     private bool _editVisible = true;
     private string? _errorEdit;
     private bool _guardantEdit = false;
-    private IBrowserFile? _fileSeleccionat;
+    private List<IBrowserFile> _fitxers = new();
+    private int _clauInput;   // canviar-la refà el selector de fitxers i en buida el nom
+    private int _pujats;
     private int _tipusSeleccionat = 0;
     private int _colleccioSeleccionada = 0;
     private string _titol = "";
@@ -347,59 +350,90 @@
         }
     }
 
+    private const int MaximFitxers = 100;
+    private const long MidaMaximaFitxer = 100 * 1024 * 1024;
+
     private void FileSeleccionat(InputFileChangeEventArgs e)
     {
-        _fileSeleccionat = e.File;
+        _fitxers = e.GetMultipleFiles(MaximFitxers).ToList();
         _error = null;
     }
 
     private async Task PujarArxiu()
     {
-        if (_fileSeleccionat == null || _tipusSeleccionat == 0) return;
+        if (_fitxers.Count == 0 || _tipusSeleccionat == 0) return;
 
         _pujant = true;
+        _pujats = 0;
         _error = null;
+        var errors = new List<string>();
         try
         {
-            var safeName = Path.GetFileName(_fileSeleccionat.Name);
-            var objectKey = $"patrimoni/{PatrimoniId}/{DateTime.UtcNow:yyyyMMddHHmmss}_{safeName}";
-
-            using var stream = _fileSeleccionat.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024);
-            await MinioStorage.UploadFileAsync(objectKey, stream, _fileSeleccionat.ContentType);
-
-            await using var db = await DbContextFactory.CreateDbContextAsync();
-            db.ArxiusPatrimoni.Add(new ArxiuPatrimoni
+            // Un a un: si un falla, els altres es pugen igualment i l'error diu quins no.
+            foreach (var fitxer in _fitxers)
             {
-                PatrimoniId   = PatrimoniId,
-                TipusArxiuId  = _tipusSeleccionat,
-                ColleccioId   = _colleccioSeleccionada > 0 ? _colleccioSeleccionada : null,
-                NomOriginal   = safeName,
-                NomArxiu      = safeName,
-                PathMinio     = objectKey,
-                MimeType      = _fileSeleccionat.ContentType,
-                MidaBytes     = _fileSeleccionat.Size,
-                Titol         = string.IsNullOrWhiteSpace(_titol) ? null : _titol.Trim(),
-                Actiu         = true,
-                VisiblePublic = true,
-                CreatedAt     = DateTime.Now,
-                UpdatedAt     = DateTime.Now,
-            });
-            await db.SaveChangesAsync();
-
-            _fileSeleccionat = null;
-            _tipusSeleccionat = 0;
-            _colleccioSeleccionada = 0;
-            _titol = "";
-            await CarregarArxius();
-        }
-        catch (Exception ex)
-        {
-            _error = $"Error en pujar: {ex.Message}";
+                try
+                {
+                    await PujarUnAsync(fitxer, _fitxers.Count == 1 ? _titol : "");
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{fitxer.Name}: {ex.Message}");
+                }
+                _pujats++;
+                StateHasChanged();
+            }
         }
         finally
         {
             _pujant = false;
         }
+
+        // Es buida el que s'ha triat (també el nom del fitxer al selector) i es manté només el que ha fallat.
+        _fitxers = _fitxers.Where(f => errors.Any(e => e.StartsWith(f.Name + ":"))).ToList();
+        if (_fitxers.Count == 0)
+        {
+            _clauInput++;
+            _tipusSeleccionat = 0;
+            _colleccioSeleccionada = 0;
+            _titol = "";
+        }
+        _error = errors.Count == 0 ? null : "No s'han pogut pujar: " + string.Join(" · ", errors);
+        await CarregarArxius();
+    }
+
+    private async Task PujarUnAsync(IBrowserFile fitxer, string titol)
+    {
+        var safeName = Path.GetFileName(fitxer.Name);
+        var objectKey = $"patrimoni/{PatrimoniId}/{DateTime.UtcNow:yyyyMMddHHmmssfff}_{safeName}";
+        var mime = string.IsNullOrWhiteSpace(fitxer.ContentType) ? InferirMimeType(safeName) : fitxer.ContentType;
+
+        using (var stream = fitxer.OpenReadStream(maxAllowedSize: MidaMaximaFitxer))
+            await Fitxers.UploadFileAsync(objectKey, stream, mime);
+
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        var nou = new ArxiuPatrimoni
+        {
+            PatrimoniId   = PatrimoniId,
+            TipusArxiuId  = _tipusSeleccionat,
+            ColleccioId   = _colleccioSeleccionada > 0 ? _colleccioSeleccionada : null,
+            NomOriginal   = safeName,
+            NomArxiu      = safeName,
+            PathMinio     = objectKey,
+            MimeType      = mime,
+            MidaBytes     = fitxer.Size,
+            Titol         = string.IsNullOrWhiteSpace(titol) ? null : titol.Trim(),
+            Actiu         = true,
+            VisiblePublic = true,
+            CreatedAt     = DateTime.Now,
+            UpdatedAt     = DateTime.Now,
+        };
+        db.ArxiusPatrimoni.Add(nou);
+        await db.SaveChangesAsync();
+
+        // Adreça pública del fitxer desat: sense ella, les pàgines públiques no el mostren.
+        nou.UrlMinio = ImportCatalegService.RutaFitxer(nou.Id);
+        await db.SaveChangesAsync();
     }
 
     private async Task AfegirUrl()
@@ -483,7 +517,7 @@
         if (_editant == null) return;
         if (_editTipus == 0) { _errorEdit = "Seleccioneu un tipus d'arxiu."; return; }
 
-        if (!string.IsNullOrEmpty(_editant.UrlMinio))
+        if (_editant.EsUrlExterna)
         {
             if (!Uri.TryCreate(_editUrl.Trim(), UriKind.Absolute, out var uri) ||
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
@@ -506,7 +540,7 @@
                 entity.ColleccioId  = _editColleccio > 0 ? _editColleccio : null;
                 entity.VisiblePublic = _editVisible;
                 entity.UpdatedAt    = DateTime.Now;
-                if (!string.IsNullOrEmpty(_editant.UrlMinio))
+                if (_editant.EsUrlExterna)
                     entity.UrlMinio = _editUrl.Trim();
                 await db.SaveChangesAsync();
             }
@@ -527,7 +561,7 @@
     {
         try
         {
-            var stream = await MinioStorage.GetFileAsync(arxiu.PathMinio);
+            var stream = await Fitxers.GetFileAsync(arxiu.PathMinio);
             if (stream == null) return;
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
@@ -546,8 +580,9 @@
             return;
         try
         {
-            if (string.IsNullOrEmpty(arxiu.UrlMinio) && !string.IsNullOrEmpty(arxiu.PathMinio))
-                await MinioStorage.DeleteFileAsync(arxiu.PathMinio);
+            // Els arxius per URL externa no tenen PathMinio; la resta (també amb adreça pública pròpia) són al magatzem.
+            if (!string.IsNullOrEmpty(arxiu.PathMinio))
+                await Fitxers.DeleteFileAsync(arxiu.PathMinio);
 
             await using var db = await DbContextFactory.CreateDbContextAsync();
             var entity = await db.ArxiusPatrimoni.FindAsync(arxiu.Id);
@@ -568,6 +603,7 @@
             ".gif"            => "image/gif",
             ".webp"           => "image/webp",
             ".pdf"            => "application/pdf",
+            ".html" or ".htm" => "text/html",
             ".mp4"            => "video/mp4",
             ".avi"            => "video/avi",
             ".mov"            => "video/quicktime",
@@ -580,6 +616,7 @@
     {
         "image/jpeg" or "image/png" or "image/gif" or "image/webp" => "fas fa-file-image text-info",
         "application/pdf"                                           => "fas fa-file-pdf text-danger",
+        "text/html"                                                 => "fas fa-map-location-dot text-primary",
         var m when m?.StartsWith("video/") == true                 => "fas fa-file-video text-warning",
         var m when m?.StartsWith("audio/") == true                 => "fas fa-file-audio text-success",
         _                                                           => "fas fa-file text-secondary",

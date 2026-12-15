@@ -1,0 +1,127 @@
+@page "/admin/patrimoni/importar-transcripcions"
+@using AppAjuntament.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize]
+@inject IImportTranscripcionsService Importador
+@inject IDbContextFactory<GestorSubvencionsContext> DbContextFactory
+
+<PageTitle>Importar transcripcions</PageTitle>
+
+<div class="container py-3">
+    <h1 class="h3">Importar documents amb transcripció al fons documental</h1>
+    <p>
+        Trieu, alhora, els documents (<code>.pdf</code> o imatge) i els seus textos (<code>.txt</code>). Cada text
+        s'ha de dir com el seu document: <code>DOC 1.pdf</code> i <code>DOC 1.txt</code>. El document es desa
+        com a fitxer; el text, només a la base de dades, i serveix per cercar-lo. El <code>.txt</code> pot començar
+        per una capçalera, seguida d'una línia en blanc:
+    </p>
+    <pre class="small bg-light p-2">Títol: Informe tècnic sobre la mina
+Data: 2001
+Descripció: Informe de l'Ajuntament de Santa Maria de Martorelles.
+
+--- pàgina 1 ---
+(el text)</pre>
+    <p class="small text-muted">Sense capçalera, el títol és el nom del fitxer. Tornar-hi a passar refà el text i hi afegeix el fitxer si faltava.</p>
+
+    <label class="form-label" for="patrimoni">Fitxa de patrimoni a la qual pengen els documents</label>
+    <select id="patrimoni" class="form-select mb-2" @bind="_patrimoniId">
+        <option value="0">(cap: només al fons documental)</option>
+        @foreach (var p in _patrimonis)
+        {
+            <option value="@p.Id">@p.Nom (@p.Id)</option>
+        }
+    </select>
+
+    <label class="form-label" for="colleccio">Font dels documents</label>
+    <input id="colleccio" class="form-control mb-2" @bind="_colleccio" />
+
+    <InputFile OnChange="Triar" multiple class="form-control mb-2" accept=".pdf,.jpg,.jpeg,.png,.txt" />
+
+    <div class="form-check mb-3">
+        <input type="checkbox" class="form-check-input" id="visible" @bind="_visible" />
+        <label class="form-check-label" for="visible">Publicar els documents nous</label>
+    </div>
+
+    <button class="btn btn-outline-primary me-2" disabled="@(_ocupat || _fitxers.Count == 0)" @onclick="() => Executar(true)">
+        Provar sense desar
+    </button>
+    <button class="btn btn-primary" disabled="@(_ocupat || _fitxers.Count == 0)" @onclick="() => Executar(false)">
+        Importar
+    </button>
+
+    @if (_ocupat)
+    {
+        <p class="mt-3">Treballant…</p>
+    }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger mt-3">@_error</div>
+    }
+    @if (_resum is not null)
+    {
+        <div class="alert alert-info mt-3">
+            <strong>@(_simulacio ? "Prova (no s'ha desat res)" : "Importació feta")</strong>:
+            @_resum.Nous documents nous, @_resum.Actualitzats que ja hi eren, @_resum.FitxersDesats fitxers i
+            @_resum.Transcripcions transcripcions.
+        </div>
+        @foreach (var avis in _resum.Avisos)
+        {
+            <div class="text-warning-emphasis small">@avis</div>
+        }
+    }
+</div>
+
+@code {
+    private const long MidaMaxima = 100 * 1024 * 1024;
+
+    private List<IBrowserFile> _fitxers = new();
+    private string _colleccio = "Documentació municipal";
+    private int _patrimoniId;
+    private List<(int Id, string Nom)> _patrimonis = new();
+    private bool _visible;
+    private bool _ocupat;
+    private bool _simulacio;
+    private string? _error;
+    private ResumTranscripcions? _resum;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        _patrimonis = (await db.Patrimonis.AsNoTracking().OrderBy(p => p.Nom)
+            .Select(p => new { p.Id, p.Nom }).ToListAsync())
+            .Select(p => (p.Id, p.Nom)).ToList();
+    }
+
+    private void Triar(InputFileChangeEventArgs e)
+    {
+        _fitxers = e.GetMultipleFiles(1000).ToList();
+        _resum = null;
+        _error = null;
+    }
+
+    private async Task Executar(bool simular)
+    {
+        _ocupat = true;
+        _error = null;
+        _resum = null;
+        try
+        {
+            var fitxers = _fitxers
+                .Select(f => new FitxerCataleg(f.Name, f.Size, () => f.OpenReadStream(MidaMaxima)))
+                .ToList();
+
+            _resum = await Importador.ImportarAsync(fitxers, _colleccio, _patrimoniId == 0 ? null : _patrimoniId, _visible, simular);
+            _simulacio = simular;
+        }
+        catch (Exception ex)
+        {
+            _error = $"No s'ha pogut importar: {ex.Message}";
+        }
+        finally
+        {
+            _ocupat = false;
+        }
+    }
+}

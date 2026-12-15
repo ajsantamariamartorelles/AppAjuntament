@@ -3,7 +3,7 @@
 @using AppAjuntament.Services
 @attribute [Authorize]
 @inject IDbContextFactory<GestorSubvencionsContext> DbContextFactory
-@inject MinioStorageService MinioStorage
+@inject IFileStorage Fitxers
 @inject IJSRuntime JS
 
 <PageTitle>Gestió de Fotografies</PageTitle>
@@ -329,6 +329,8 @@
 
         _fotografies = await db.ArxiusPatrimoni
             .Where(a => a.PatrimoniId == null && a.Actiu)
+            // Dels documents importats (del catàleg o només amb transcripció), aquí només hi van les imatges.
+            .Where(a => (a.CodiReferencia == null && a.Transcripcio == null) || a.MimeType.StartsWith("image/"))
             .Include(a => a.Colleccio)
             .Include(a => a.Localitzacio)
             .Include(a => a.Tags)
@@ -428,7 +430,7 @@
                 var safeName = Path.GetFileName(_fitxerSeleccionat!.Name);
                 var objectKey = $"fotografies/{DateTime.UtcNow:yyyyMMddHHmmss}_{safeName}";
                 using var stream = _fitxerSeleccionat.OpenReadStream(maxAllowedSize: 100 * 1024 * 1024);
-                await MinioStorage.UploadFileAsync(objectKey, stream, _fitxerSeleccionat.ContentType);
+                await Fitxers.UploadFileAsync(objectKey, stream, _fitxerSeleccionat.ContentType);
 
                 foto.NomOriginal = safeName;
                 foto.NomArxiu = safeName;
@@ -475,7 +477,7 @@
 
         if (!string.IsNullOrEmpty(fotoDb.PathMinio))
         {
-            try { await MinioStorage.DeleteFileAsync(fotoDb.PathMinio); } catch { }
+            try { await Fitxers.DeleteFileAsync(fotoDb.PathMinio); } catch { }
         }
 
         fotoDb.Actiu = false;

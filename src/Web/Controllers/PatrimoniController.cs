@@ -18,10 +18,10 @@ namespace AppAjuntament.Controllers
     public class PatrimoniController : ControllerBase
     {
         private readonly GestorSubvencionsContext _context;
-        private readonly MinioStorageService _minioService;
+        private readonly IFileStorage _minioService;
         private readonly IPatrimoniService _patrimoniService;
 
-        public PatrimoniController(GestorSubvencionsContext context, MinioStorageService minioService, IPatrimoniService patrimoniService)
+        public PatrimoniController(GestorSubvencionsContext context, IFileStorage minioService, IPatrimoniService patrimoniService)
         {
             _context = context;
             _minioService = minioService;

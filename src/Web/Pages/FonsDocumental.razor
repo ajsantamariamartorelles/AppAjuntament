@@ -1,0 +1,155 @@
+@page "/fons-documental"
+@page "/fons-documental/{Id:int}"
+@using AppAjuntament.Models
+@using AppAjuntament.Services
+@using Microsoft.EntityFrameworkCore
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@inject IDbContextFactory<GestorSubvencionsContext> DbContextFactory
+
+<PageTitle>Fons documental</PageTitle>
+
+<div class="container py-3">
+    @if (_carregant)
+    {
+        <p class="text-muted">Carregant…</p>
+    }
+    else if (Id is not null)
+    {
+        <p><a href="fons-documental">← Tot el fons documental</a></p>
+        @if (_document is null)
+        {
+            <p>Aquest document no existeix o no és públic.</p>
+        }
+        else
+        {
+            <h1 class="h4">@_document.Titol</h1>
+            <p style="white-space: pre-line">@_document.Descripcio</p>
+
+            @if (!string.IsNullOrEmpty(_document.PathMinio))
+            {
+                var ruta = _document.UrlMinio;
+                if (_document.EsImatge)
+                {
+                    <img src="@ruta" alt="@_document.Titol" class="img-fluid mb-3" />
+                }
+                else
+                {
+                    <p><a href="@ruta" target="_blank">Obre el document (@_document.MidaFormatada)</a></p>
+                    <iframe src="@ruta" title="@_document.Titol" class="w-100 border mb-3" style="height: 70vh"></iframe>
+                }
+            }
+
+            @if (!string.IsNullOrEmpty(_document.Transcripcio))
+            {
+                <h2 class="h5">Transcripció</h2>
+                <p class="small text-muted">Feta automàticament a partir del document escanejat: pot contenir errors, sobretot en noms i xifres.</p>
+                <div class="mb-3" style="white-space: pre-wrap">@_document.Transcripcio</div>
+            }
+
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h2 class="h6">Font de les dades</h2>
+                    @if (_document.CodiReferencia is null)
+                    {
+                        <div>Font: @(_document.Colleccio?.Nom ?? "Ajuntament de Santa Maria de Martorelles")</div>
+                        @if (_document.Patrimoni is not null)
+                        {
+                            <div>Fitxa de patrimoni: <a href="detall/@_document.PatrimoniId">@_document.Patrimoni.Nom</a></div>
+                        }
+                    }
+                    else
+                    {
+                        <div>Font: Arxius en Línia, Generalitat de Catalunya</div>
+                        <div>Codi de referència: @_document.CodiReferencia</div>
+                        <a href="@_document.UrlFitxaOrigen" target="_blank" rel="noopener noreferrer">Fitxa original</a>
+                    }
+                </div>
+            </div>
+        }
+    }
+    else
+    {
+        <h1 class="h3">Fons documental</h1>
+        <p class="text-muted">
+            Documents sobre Santa Maria de Martorelles: els conservats als arxius de Catalunya (origen:
+            Arxius en Línia, Generalitat de Catalunya) i els documents municipals transcrits.
+        </p>
+        <div class="row g-2 mb-3 align-items-center">
+            <div class="col-md-6">
+                <input class="form-control" placeholder="Cerca al títol, la descripció o la transcripció…"
+                       @bind="_cerca" @bind:after="CarregarLlistaAsync" />
+            </div>
+            <div class="col-auto form-check">
+                <input type="checkbox" class="form-check-input" id="digitalitzats" @bind="_digitalitzats" />
+                <label class="form-check-label" for="digitalitzats">Només els que es poden veure aquí</label>
+            </div>
+        </div>
+
+        var filtrats = Filtrats().ToList();
+        <p class="small text-muted">@filtrats.Count documents</p>
+        <div class="list-group">
+            @foreach (var d in filtrats)
+            {
+                <a class="list-group-item list-group-item-action" href="fons-documental/@d.Id">
+                    <div>@d.Titol</div>
+                    <small class="text-muted">
+                        @d.DataFotografia?.Year @(d.CodiReferencia is null ? "" : "· " + d.CodiReferencia)
+                        @if (!string.IsNullOrEmpty(d.PathMinio)) { <span class="badge bg-primary ms-1">Document</span> }
+                        @if (_transcrits.Contains(d.Id)) { <span class="badge bg-success ms-1">Transcripció</span> }
+                    </small>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool _carregant = true;
+    private List<ArxiuPatrimoni> _documents = new();
+    private ArxiuPatrimoni? _document;
+    private HashSet<int> _transcrits = new();
+    private string _cerca = "";
+    private bool _digitalitzats;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        var publics = db.ArxiusPatrimoni.AsNoTracking()
+            .Where(a => (a.CodiReferencia != null || a.Transcripcio != null) && a.VisiblePublic && a.Actiu);
+
+        if (Id is int id)
+            _document = await publics.Include(a => a.Colleccio).Include(a => a.Patrimoni).FirstOrDefaultAsync(a => a.Id == id);
+        else
+            await CarregarLlistaAsync();
+
+        _carregant = false;
+    }
+
+    private async Task CarregarLlistaAsync()
+    {
+        await using var db = await DbContextFactory.CreateDbContextAsync();
+        var publics = db.ArxiusPatrimoni.AsNoTracking()
+            .Where(a => (a.CodiReferencia != null || a.Transcripcio != null) && a.VisiblePublic && a.Actiu);
+
+        // Sense el text de les transcripcions: la cerca es fa a la base de dades i la llista no l'ensenya.
+        _documents = await publics
+            .Cercar(_cerca)
+            .OrderBy(a => a.DataFotografia)
+            .Select(a => new ArxiuPatrimoni
+            {
+                Id = a.Id,
+                Titol = a.Titol,
+                CodiReferencia = a.CodiReferencia,
+                DataFotografia = a.DataFotografia,
+                PathMinio = a.PathMinio,
+            })
+            .ToListAsync();
+        _transcrits = (await publics.Where(a => a.Transcripcio != null).Select(a => a.Id).ToListAsync())
+            .ToHashSet();
+    }
+
+    private IEnumerable<ArxiuPatrimoni> Filtrats() =>
+        _documents.Where(d => !_digitalitzats || !string.IsNullOrEmpty(d.PathMinio));
+}

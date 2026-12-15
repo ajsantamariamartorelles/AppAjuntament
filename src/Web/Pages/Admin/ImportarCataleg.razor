@@ -1,0 +1,99 @@
+@page "/admin/patrimoni/importar-cataleg"
+@using AppAjuntament.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@attribute [Authorize]
+@inject IImportCatalegService Importador
+
+<PageTitle>Importar catàleg</PageTitle>
+
+<div class="container py-3">
+    <h1 class="h3">Importar catàleg d'Arxius en Línia</h1>
+    <p>
+        Trieu el llistat descarregat (<code>.json</code>) i, alhora, els documents i les transcripcions.
+        Cada fitxer s'ha de dir com el codi de referència: <code>ANC1-1-T-6879.pdf</code>,
+        <code>ANC1-1-T-6879.txt</code> (la transcripció).
+    </p>
+
+    <InputFile OnChange="Triar" multiple class="form-control mb-2" accept=".json,.pdf,.jpg,.jpeg,.png,.txt" />
+
+    <div class="form-check mb-3">
+        <input type="checkbox" class="form-check-input" id="visible" @bind="_visible" />
+        <label class="form-check-label" for="visible">Publicar els documents nous</label>
+    </div>
+
+    <button class="btn btn-outline-primary me-2" disabled="@(_ocupat || _json is null)" @onclick="() => Executar(true)">
+        Provar sense desar
+    </button>
+    <button class="btn btn-primary" disabled="@(_ocupat || _json is null)" @onclick="() => Executar(false)">
+        Importar
+    </button>
+
+    @if (_ocupat)
+    {
+        <p class="mt-3">Treballant…</p>
+    }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger mt-3">@_error</div>
+    }
+    @if (_resum is not null)
+    {
+        <div class="alert alert-info mt-3">
+            <strong>@(_simulacio ? "Prova (no s'ha desat res)" : "Importació feta")</strong>:
+            @_resum.Nous documents nous, @_resum.Existents que ja hi eren, @_resum.FitxersDesats fitxers i
+            @_resum.Transcripcions transcripcions.
+        </div>
+        @foreach (var avis in _resum.Avisos)
+        {
+            <div class="text-warning-emphasis small">@avis</div>
+        }
+    }
+</div>
+
+@code {
+    private const long MidaMaxima = 100 * 1024 * 1024;
+
+    private IBrowserFile? _json;
+    private List<IBrowserFile> _fitxers = new();
+    private bool _visible = true;
+    private bool _ocupat;
+    private bool _simulacio;
+    private string? _error;
+    private ResumImportacio? _resum;
+
+    private void Triar(InputFileChangeEventArgs e)
+    {
+        var tots = e.GetMultipleFiles(1000);
+        _json = tots.FirstOrDefault(f => f.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+        _fitxers = tots.Where(f => f != _json).ToList();
+        _resum = null;
+        _error = _json is null ? "Falta el llistat en format .json." : null;
+    }
+
+    private async Task Executar(bool simular)
+    {
+        _ocupat = true;
+        _error = null;
+        _resum = null;
+        try
+        {
+            using var lector = new StreamReader(_json!.OpenReadStream(MidaMaxima));
+            var json = await lector.ReadToEndAsync();
+            var fitxers = _fitxers
+                .Select(f => new FitxerCataleg(f.Name, f.Size, () => f.OpenReadStream(MidaMaxima)))
+                .ToList();
+
+            _resum = await Importador.ImportarAsync(json, fitxers, _visible, simular);
+            _simulacio = simular;
+        }
+        catch (Exception ex)
+        {
+            _error = $"No s'ha pogut importar: {ex.Message}";
+        }
+        finally
+        {
+            _ocupat = false;
+        }
+    }
+}
