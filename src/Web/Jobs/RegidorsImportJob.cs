@@ -58,41 +58,22 @@ public class RegidorsImportJob
                 return;
             }
 
-            // Prepare existing regidors lookup by ExternId to update instead of deleting
-            List<Regidor> existingForEns;
-            if (ensId != null)
-            {
-                existingForEns = await db.Regidors.Where(r => r.EnsId == ensId).ToListAsync();
-            }
-            else if (!string.IsNullOrEmpty(codiDiba))
-            {
-                existingForEns = await db.Regidors.Where(r => r.CodiEns == codiDiba).ToListAsync();
-            }
-            else
-            {
-                existingForEns = new List<Regidor>();
-            }
+            // Regidors ja existents d'aquest ens. També els que van quedar sense EnsId o amb només
+            // el CodiEns: si no, la importació no els reconeix i en crea una còpia a cada execució.
+            var codis = new[] { codiEnsToCall, codiDiba }.Where(c => !string.IsNullOrEmpty(c)).Distinct().ToList();
+            var existingForEns = await db.Regidors
+                .Where(r => (ensId != null && r.EnsId == ensId)
+                            || (r.CodiEns != null && codis.Contains(r.CodiEns))
+                            || r.EnsId == null)
+                .ToListAsync();
 
-            var existingByExtern = existingForEns
-                .Where(r => !string.IsNullOrEmpty(r.ExternId))
-                .ToDictionary(r => r.ExternId!, r => r);
-
-            // Regidors previs a la introducció d'ExternId: fem fallback per nom complet perquè el
-            // primer cop que arriba un ExternId no es crei un duplicat en lloc d'actualitzar el registre històric.
-            var existingByName = existingForEns
-                .Where(r => string.IsNullOrEmpty(r.ExternId))
-                .GroupBy(r => NormalizeName(r.NomComplet ?? r.Nom))
-                .Where(g => !string.IsNullOrEmpty(g.Key))
-                .ToDictionary(g => g.Key, g => g.First());
+            var coincidencia = new RegidorsCoincidencia(existingForEns);
 
             foreach (var c in list)
             {
-                var matchedByName = string.IsNullOrEmpty(c.ExternId) ? null
-                    : existingByName.TryGetValue(NormalizeName(c.NomComplet ?? c.Nom), out var byName) ? byName : null;
+                var existing = coincidencia.Troba(c.ExternId, c.NomComplet, c.Nom);
 
-                // If we have an ExternId and it matches an existing regidor, update that regidor instead of creating or deleting
-                if ((!string.IsNullOrEmpty(c.ExternId) && existingByExtern.TryGetValue(c.ExternId, out var existing)) ||
-                    (existing = matchedByName) != null)
+                if (existing != null)
                 {
                     existing.NomComplet = !string.IsNullOrEmpty(c.NomComplet)
                         ? c.NomComplet
@@ -155,6 +136,7 @@ public class RegidorsImportJob
                             reg.SexeId = sexe.Id;
                     }
                     db.Regidors.Add(reg);
+                    coincidencia.Afegeix(reg);
                 }
             }
 
@@ -166,9 +148,6 @@ public class RegidorsImportJob
             _logger.LogError(ex, "Error importing regidors");
         }
     }
-
-    private static string NormalizeName(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? string.Empty : string.Join(" ", name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
     private DateTime? TryParseDate(string dateStr)
     {
