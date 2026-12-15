@@ -40,6 +40,13 @@ public class HangfireJobsInitializer : IHostedService
             Cron.Weekly
         );
 
+        // Cursets: passa a baixa les inscripcions amb la baixa programada ja vençuda
+        recurringJobs.AddOrUpdate<BaixesProgramadesJob>(
+            "cursets-baixes-programades",
+            job => job.AplicarAsync(),
+            Cron.Daily
+        );
+
         // Ingressos externs: les dades es desen a BDD i la pantalla no consulta APIs externes.
         recurringJobs.AddOrUpdate<IngressosExternsImportJob>(
             "import-fons-cooperacio-local",
@@ -58,6 +65,7 @@ public class HangfireJobsInitializer : IHostedService
         backgroundJobClient.Enqueue<MunicipisImportJob>(job => job.ImportMunicipisAsync());
         // Enqueue regidors import immediat per verificació a l'arrencar
         backgroundJobClient.Enqueue<RegidorsImportJob>(job => job.ImportRegidorsAsync());
+        backgroundJobClient.Enqueue<BaixesProgramadesJob>(job => job.AplicarAsync());
         backgroundJobClient.Enqueue<IngressosExternsImportJob>(job => job.ImportFonsCooperacioAsync());
         backgroundJobClient.Enqueue<IngressosExternsImportJob>(job => job.ImportPagamentsPendentsAsync());
 

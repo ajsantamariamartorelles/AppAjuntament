@@ -109,26 +109,81 @@ else
                             </div>
                         </div>
 
-                        <hr />
-                        <h6 class="text-muted text-uppercase small mb-3">Horari i preus</h6>
-                        <div class="row g-2 mb-3">
-                            <div class="col-md-4">
-                                <label class="form-label">Dia</label>
-                                <InputSelect class="form-select" @bind-Value="form.DiaSetmana">
-                                    <option value="">—</option>
-                                    @foreach (var d in DiesSetmana)
+                        <div class="mb-3">
+                            <label class="form-label">Grup d'exclusivitat <span class="text-muted small">(opcional)</span></label>
+                            <div class="input-group">
+                                <InputSelect class="form-select" @bind-Value="form.GrupExclusiuId">
+                                    <option value="">— Cap —</option>
+                                    @foreach (var g in grups)
                                     {
-                                        <option value="@((int)d)">@NomDia(d)</option>
+                                        <option value="@g.Id">@g.Nom</option>
                                     }
                                 </InputSelect>
+                                <button type="button" class="btn btn-outline-secondary" title="Crea un grup nou"
+                                        @onclick="() => mostrarNouGrup = !mostrarNouGrup">
+                                    <i class="fas fa-plus"></i>
+                                </button>
+                            </div>
+                            @if (mostrarNouGrup)
+                            {
+                                <div class="input-group input-group-sm mt-2">
+                                    <input class="form-control" placeholder="Nom del grup nou (p. ex. Pilates 2026-27)" @bind="nouGrup" />
+                                    <button type="button" class="btn btn-outline-primary" @onclick="CrearGrup">Afegir</button>
+                                </div>
+                            }
+                            <div class="form-text">
+                                Els cursets del mateix grup són excloents: qui obté plaça en un surt de les sol·licituds
+                                i llistes d'espera dels altres. Tria sempre el grup de la llista, no en creïs variants del mateix.
+                            </div>
+                        </div>
+
+                        <hr />
+                        <h6 class="text-muted text-uppercase small mb-3">Horari i preus</h6>
+                        <label class="form-label">Franges horàries setmanals</label>
+                        @foreach (var h in form.Horaris)
+                        {
+                            <div class="row g-2 mb-2 align-items-end">
+                                <div class="col-md-4">
+                                    <InputSelect class="form-select" @bind-Value="h.DiaSetmana">
+                                        <option value="">— Dia —</option>
+                                        @foreach (var d in DiesSetmana)
+                                        {
+                                            <option value="@((int)d)">@NomDia(d)</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="text" class="form-control" placeholder="Inici HH:mm" @bind="h.HoraInici" />
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="text" class="form-control" placeholder="Fi HH:mm" @bind="h.HoraFi" />
+                                </div>
+                                <div class="col-md-2">
+                                    <button type="button" class="btn btn-outline-danger btn-sm" title="Treu aquesta franja"
+                                            @onclick="() => form.Horaris.Remove(h)">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                        <button type="button" class="btn btn-outline-secondary btn-sm mb-1"
+                                @onclick="() => form.Horaris.Add(new HorariForm())">
+                            <i class="fas fa-plus me-1"></i>Afegeix una franja
+                        </button>
+                        <div class="form-text mb-3">
+                            Si el curset fa classe més d'un dia, o dues vegades el mateix dia en horaris diferents,
+                            afegeix una franja per a cadascuna. Cada classe impartida es factura per separat.
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Data d'inici <span class="text-muted small">(opc.)</span></label>
+                                <InputDate class="form-control" @bind-Value="form.DataInici" />
+                                <div class="form-text">Primer dia del curset. Abans no es poden crear classes.</div>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label">Inici</label>
-                                <input type="text" class="form-control" placeholder="HH:mm" @bind="form.HoraInici" />
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Fi</label>
-                                <input type="text" class="form-control" placeholder="HH:mm" @bind="form.HoraFi" />
+                                <label class="form-label">Data de finalització <span class="text-muted small">(opc.)</span></label>
+                                <InputDate class="form-control" @bind-Value="form.DataFi" />
+                                <div class="form-text">Darrer dia del curset. Després no es poden crear classes.</div>
                             </div>
                         </div>
                         <div class="row g-2 mb-2">
@@ -296,14 +351,14 @@ else
                                 <div class="table-responsive">
                                     <table class="table table-sm mb-0 align-middle">
                                         <thead>
-                                            <tr><th>Sol·licitant</th><th class="text-center">Emp.</th><th>Estat</th></tr>
+                                            <tr><th>Sol·licitant</th><th class="text-center">Emp.</th><th>Estat</th><th></th></tr>
                                         </thead>
                                         <tbody>
                                             @foreach (var p in sorteig.Pendents)
                                             {
                                                 <tr>
                                                     <td>
-                                                        @p.NomComplet
+                                                        <a href="@($"/cursets/alumnes/{p.AlumneId}")">@p.NomComplet</a>
                                                         <div class="small text-muted">
                                                             @p.DataSollicitud?.ToString("dd/MM/yyyy") · @(p.Origen ?? "Manual")
                                                         </div>
@@ -319,14 +374,20 @@ else
                                                             <span class="badge bg-info text-dark">Sol·licitada</span>
                                                         }
                                                     </td>
+                                                    <td class="text-end">
+                                                        <button type="button" class="btn btn-sm btn-outline-danger" title="Treu aquesta sol·licitud del curset"
+                                                                disabled="@sortejant" @onclick="() => TreureSollicitant(p)">
+                                                            <i class="fas fa-trash"></i>
+                                                        </button>
+                                                    </td>
                                                 </tr>
                                             }
                                         </tbody>
                                     </table>
                                 </div>
                                 <div class="form-text mt-1">
-                                    Per admetre o rebutjar sol·licituds una a una, obre la
-                                    <a href="/cursets/alumnes">fitxa de l'alumne</a>.
+                                    Per admetre o rebutjar sol·licituds una a una, obre la fitxa de l'alumne
+                                    (clic al nom). La paperera treu la sol·licitud d'aquest curset.
                                 </div>
                             }
                         </div>
@@ -358,6 +419,9 @@ else
     private bool carregant = true;
     private bool desant;
     private bool sortejant;
+    private List<GrupExclusiuDto> grups = new();
+    private bool mostrarNouGrup;
+    private string nouGrup = string.Empty;
     private bool mostrarNovaTematica;
     private string novaTematica = string.Empty;
     private string? missatge;
@@ -377,6 +441,7 @@ else
         try
         {
             tipus = await CatalogService.GetTipusCursetsAsync(nomesActius: false);
+            grups = await CatalogService.GetGrupsExclusiusAsync();
             professores = await ProfessoraService.LlistarProfessoresAsync(incloureInactives: false);
             regidors = await ProfessoraService.GetRegidorsVigentsAsync();
 
@@ -413,9 +478,22 @@ else
         TipusCursetId = c.TipusCursetId,
         ProfessoraId = c.ProfessoraId,
         RegidorId = c.RegidorId,
-        DiaSetmana = c.DiaSetmana.HasValue ? ((int)c.DiaSetmana.Value).ToString() : null,
-        HoraInici = c.HoraInici?.ToString(@"hh\:mm"),
-        HoraFi = c.HoraFi?.ToString(@"hh\:mm"),
+        Horaris = c.Horaris.Count > 0
+            ? c.Horaris.Select(h => new HorariForm
+            {
+                DiaSetmana = ((int)h.DiaSetmana).ToString(),
+                HoraInici = h.HoraInici.ToString(@"hh\:mm"),
+                HoraFi = h.HoraFi?.ToString(@"hh\:mm")
+            }).ToList()
+            : c.DiaSetmana.HasValue && c.HoraInici.HasValue
+                ? new List<HorariForm>
+                {
+                    new() { DiaSetmana = ((int)c.DiaSetmana.Value).ToString(), HoraInici = c.HoraInici.Value.ToString(@"hh\:mm"), HoraFi = c.HoraFi?.ToString(@"hh\:mm") }
+                }
+                : new List<HorariForm>(),
+        DataInici = c.DataInici,
+        DataFi = c.DataFi,
+        GrupExclusiuId = c.GrupExclusiuId,
         PreuPerSessioEmpadronat = c.PreuPerSessioEmpadronat,
         PreuPerSessioNoEmpadronat = c.PreuPerSessioNoEmpadronat,
         MaxPlaces = c.MaxPlaces,
@@ -426,6 +504,23 @@ else
         InscripcioFi = c.InscripcioFi,
         UrlInscripcio = c.UrlInscripcio
     };
+
+    private async Task CrearGrup()
+    {
+        if (string.IsNullOrWhiteSpace(nouGrup)) return;
+        try
+        {
+            var g = await CatalogService.CrearGrupExclusiuAsync(nouGrup);
+            grups = await CatalogService.GetGrupsExclusiusAsync();
+            form.GrupExclusiuId = g.Id;
+            nouGrup = string.Empty;
+            mostrarNouGrup = false;
+        }
+        catch (ArgumentException ex)
+        {
+            MostrarError(ex.Message);
+        }
+    }
 
     private async Task CrearTematica()
     {
@@ -456,9 +551,10 @@ else
                 TipusCursetId = form.TipusCursetId,
                 ProfessoraId = form.ProfessoraId,
                 RegidorId = form.RegidorId,
-                DiaSetmana = string.IsNullOrEmpty(form.DiaSetmana) ? null : (DayOfWeek)int.Parse(form.DiaSetmana),
-                HoraInici = ParseTime(form.HoraInici),
-                HoraFi = ParseTime(form.HoraFi),
+                Horaris = ConstrueixHoraris(),
+                DataInici = form.DataInici,
+                DataFi = form.DataFi,
+                GrupExclusiuId = form.GrupExclusiuId,
                 PreuPerSessioEmpadronat = form.PreuPerSessioEmpadronat,
                 PreuPerSessioNoEmpadronat = form.PreuPerSessioNoEmpadronat,
                 MaxPlaces = form.MaxPlaces,
@@ -509,6 +605,28 @@ else
         }
     }
 
+    private async Task TreureSollicitant(SollicitudPendentDto p)
+    {
+        if (curset is null || sortejant) return;
+        if (!await JSRuntime.InvokeAsync<bool>("confirm",
+                $"Segur que vols treure «{p.NomComplet}» d'aquest curset? La persona continua existint al sistema."))
+            return;
+        try
+        {
+            await CatalogService.EliminarInscripcioAsync(p.AlumneId, curset.Id);
+            await Carregar();
+        }
+        catch (ArgumentException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await DbLogger.LogErrorAsync("Error treient una sol·licitud", ex, "FitxaCurset.TreureSollicitant");
+            MostrarError("No s'ha pogut treure la sol·licitud.");
+        }
+    }
+
     private async Task FerSorteig()
     {
         if (sortejant || curset is null) return;
@@ -520,7 +638,9 @@ else
         {
             var res = await CatalogService.FerSorteigAsync(curset.Id);
             MostrarOk($"Sorteig fet. Número sortejat: {res.Numero} (d'{res.TotalInscrits}). " +
-                $"{res.NAdmesos} admesos, {res.NAEspera} a la llista d'espera.");
+                $"{res.NAdmesos} admesos, {res.NAEspera} a la llista d'espera." +
+                (res.Retirats.Count > 0 ? $" {res.Retirats.Count} sol·licitud(s) retirada(s) perquè ja tenen plaça en un altre curset del mateix grup d'exclusivitat." : "") +
+                (res.NRetiradesAltresCursets > 0 ? $" {res.NRetiradesAltresCursets} sol·licitud(s)/espera d'altres cursets retirada(s) perquè els admesos ja tenen plaça aquí." : ""));
             await Carregar();
         }
         catch (ArgumentException ex)
@@ -536,6 +656,32 @@ else
         {
             sortejant = false;
         }
+    }
+
+    /// <summary>Franges del formulari. Les files buides s'ignoren; una fila a mitges és un error.</summary>
+    private List<HorariCursetDto> ConstrueixHoraris()
+    {
+        var res = new List<HorariCursetDto>();
+        foreach (var h in form.Horaris)
+        {
+            var buida = string.IsNullOrWhiteSpace(h.DiaSetmana) && string.IsNullOrWhiteSpace(h.HoraInici)
+                && string.IsNullOrWhiteSpace(h.HoraFi);
+            if (buida) continue;
+
+            var inici = ParseTime(h.HoraInici);
+            if (string.IsNullOrWhiteSpace(h.DiaSetmana) || inici is null)
+                throw new ArgumentException("Cada franja ha de tenir dia i hora d'inici (HH:mm).");
+            if (!string.IsNullOrWhiteSpace(h.HoraFi) && ParseTime(h.HoraFi) is null)
+                throw new ArgumentException("L'hora de fi d'una franja no és vàlida (HH:mm).");
+
+            res.Add(new HorariCursetDto
+            {
+                DiaSetmana = (DayOfWeek)int.Parse(h.DiaSetmana),
+                HoraInici = inici.Value,
+                HoraFi = ParseTime(h.HoraFi)
+            });
+        }
+        return res;
     }
 
     private static TimeSpan? ParseTime(string? value)
@@ -564,6 +710,13 @@ else
     private void MostrarOk(string t) { missatge = t; missatgeTipus = "success"; }
     private void MostrarError(string t) { missatge = t; missatgeTipus = "danger"; }
 
+    private class HorariForm
+    {
+        public string? DiaSetmana { get; set; }
+        public string? HoraInici { get; set; }
+        public string? HoraFi { get; set; }
+    }
+
     private class CursetForm
     {
         [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "El nom és obligatori.")]
@@ -578,9 +731,10 @@ else
 
         public int? RegidorId { get; set; }
 
-        public string? DiaSetmana { get; set; }
-        public string? HoraInici { get; set; }
-        public string? HoraFi { get; set; }
+        public List<HorariForm> Horaris { get; set; } = new();
+        public DateTime? DataInici { get; set; }
+        public DateTime? DataFi { get; set; }
+        public int? GrupExclusiuId { get; set; }
         public decimal PreuPerSessioEmpadronat { get; set; }
         public decimal PreuPerSessioNoEmpadronat { get; set; }
 

@@ -55,6 +55,10 @@
                                 <td>
                                     <div>@c.Nom</div>
                                     <div class="small text-muted">@c.TipusCursetNom</div>
+                                    @if (!string.IsNullOrEmpty(c.GrupExclusiuNom))
+                                    {
+                                        <div class="small"><span class="badge bg-warning text-dark" title="Excloent amb la resta de cursets d'aquest grup">@c.GrupExclusiuNom</span></div>
+                                    }
                                 </td>
                                 <td>@c.ProfessoraNom</td>
                                 <td class="small">@(c.RegidorNom ?? "—")</td>
@@ -105,7 +109,10 @@
 
     private static string Horari(CursetDto c)
     {
-        if (!c.DiaSetmana.HasValue && !c.HoraInici.HasValue) return "—";
+        var fi = global::AppAjuntament.Models.Cursets.HorarisCursets.Periode(c.DataInici, c.DataFi);
+        if (c.Horaris.Count > 0)
+            return global::AppAjuntament.Models.Cursets.HorarisCursets.Text(c.Horaris, " · ") + fi;
+        if (!c.DiaSetmana.HasValue && !c.HoraInici.HasValue) return ("—" + fi).Trim();
         var dia = c.DiaSetmana.HasValue ? NomDia(c.DiaSetmana.Value) : "";
         var hora = c.HoraInici.HasValue
             ? $"{c.HoraInici.Value:hh\\:mm}{(c.HoraFi.HasValue ? "–" + c.HoraFi.Value.ToString(@"hh\:mm") : "")}"

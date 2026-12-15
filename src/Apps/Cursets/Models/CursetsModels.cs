@@ -22,6 +22,13 @@ public class LoginResponse
 	public bool CalAcceptarTermes { get; set; }
 }
 
+public class HorariCursetDto
+{
+	public DayOfWeek DiaSetmana { get; set; }
+	public TimeSpan HoraInici { get; set; }
+	public TimeSpan? HoraFi { get; set; }
+}
+
 public class CursetDto
 {
 	public int Id { get; set; }
@@ -32,6 +39,12 @@ public class CursetDto
 	public DayOfWeek? DiaSetmana { get; set; }
 	public TimeSpan? HoraInici { get; set; }
 	public TimeSpan? HoraFi { get; set; }
+	/// <summary>Franges horàries setmanals (n'hi pot haver més d'una, també el mateix dia).</summary>
+	public List<HorariCursetDto> Horaris { get; set; } = new();
+	/// <summary>Primer dia del curset (null = sense data d'inici).</summary>
+	public DateTime? DataInici { get; set; }
+	/// <summary>Darrer dia del curset (null = sense data de fi).</summary>
+	public DateTime? DataFi { get; set; }
 	public bool Actiu { get; set; }
 	public int NumAlumnes { get; set; }
 	public decimal PreuPerSessioEmpadronat { get; set; }
@@ -71,10 +84,30 @@ public class CursetDto
 	}
 
 	/// <summary>Text llegible de l'horari setmanal (p.ex. "Dilluns 10:00 - 11:00").</summary>
-	public string HorariText =>
-		DiaSetmana is null || HoraInici is null || HoraFi is null
-			? "Horari no definit"
-			: $"{TextDia(DiaSetmana.Value)} {HoraInici:hh\\:mm} - {HoraFi:hh\\:mm}";
+	public string HorariText
+	{
+		get
+		{
+			var fi = DataInici is { } i && DataFi is { } f2 ? $" (del {i:dd/MM/yyyy} al {f2:dd/MM/yyyy})"
+				: DataInici is { } i2 ? $" (des del {i2:dd/MM/yyyy})"
+				: DataFi is { } d ? $" (fins al {d:dd/MM/yyyy})" : string.Empty;
+
+			if (Horaris.Count > 0)
+			{
+				var dies = Horaris
+					.OrderBy(h => h.DiaSetmana == DayOfWeek.Sunday ? 7 : (int)h.DiaSetmana)
+					.ThenBy(h => h.HoraInici)
+					.GroupBy(h => h.DiaSetmana)
+					.Select(g => TextDia(g.Key) + " " + string.Join(" i ", g.Select(h =>
+						h.HoraFi is { } f ? $"{h.HoraInici:hh\\:mm} - {f:hh\\:mm}" : $"{h.HoraInici:hh\\:mm}")));
+				return string.Join("; ", dies) + fi;
+			}
+
+			return (DiaSetmana is null || HoraInici is null || HoraFi is null
+				? "Horari no definit"
+				: $"{TextDia(DiaSetmana.Value)} {HoraInici:hh\\:mm} - {HoraFi:hh\\:mm}") + fi;
+		}
+	}
 
 	private static string TextDia(DayOfWeek dia) => dia switch
 	{

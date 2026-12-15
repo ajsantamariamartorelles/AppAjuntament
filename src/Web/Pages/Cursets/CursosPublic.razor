@@ -68,6 +68,15 @@
                                         No empadronats/des: <strong>@Eur(c.PreuPerSessioNoEmpadronat)</strong> / sessió
                                     </p>
 
+                                    @if (c.ExclusiuAmb.Count > 0)
+                                    {
+                                        <p class="mb-2 small text-warning-emphasis">
+                                            <i class="fas fa-circle-info me-2"></i>
+                                            Només pots assistir a un d'aquests cursos: aquest o
+                                            @string.Join(", ", c.ExclusiuAmb). Si tens plaça en un, quedes fora dels altres.
+                                        </p>
+                                    }
+
                                     @if (!string.IsNullOrWhiteSpace(TerminiInscripcio(c)))
                                     {
                                         <p class="mb-0 small text-muted">
@@ -156,6 +165,9 @@
 
     private static string Horari(CursetPublicDto c)
     {
+        var fi = global::AppAjuntament.Models.Cursets.HorarisCursets.Periode(c.DataInici, c.DataFi);
+        if (c.Horaris.Count > 0)
+            return global::AppAjuntament.Models.Cursets.HorarisCursets.Text(c.Horaris, " · ") + fi;
         var dia = c.DiaSetmana.HasValue ? Dies[(int)c.DiaSetmana.Value] : null;
         string? hora = null;
         if (c.HoraInici.HasValue && c.HoraFi.HasValue)
@@ -165,7 +177,7 @@
 
         var parts = new[] { dia, hora }.Where(s => !string.IsNullOrWhiteSpace(s));
         var s = string.Join(", ", parts);
-        return string.IsNullOrWhiteSpace(s) ? "Horari per confirmar" : s;
+        return (string.IsNullOrWhiteSpace(s) ? "Horari per confirmar" : s) + fi;
     }
 
     /// <summary>Text del termini d'inscripció segons l'estat i les dates.</summary>

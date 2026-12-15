@@ -275,7 +275,7 @@ else
                                                 }
                                                 @if (i.DataBaixa.HasValue)
                                                 {
-                                                    <div>Baixa @i.DataBaixa.Value.ToString("dd/MM/yyyy")</div>
+                                                    <div>@(i.Estat == "Admesa" ? "Baixa programada" : "Baixa") @i.DataBaixa.Value.ToString("dd/MM/yyyy")</div>
                                                 }
                                             </td>
                                             <td class="small text-muted">@(i.Origen ?? "Manual")</td>
@@ -295,13 +295,25 @@ else
                                                 @if (i.Estat == "Admesa")
                                                 {
                                                     <button class="btn btn-sm btn-outline-warning" disabled="@ocupat"
-                                                            @onclick='() => CanviarEstatInscripcio(i, "Baixa")'>Donar de baixa</button>
+                                                            @onclick="() => DonarDeBaixa(i)">@(i.DataBaixa.HasValue ? "Canviar la baixa" : "Donar de baixa")</button>
+                                                    @if (i.DataBaixa.HasValue)
+                                                    {
+                                                        <button class="btn btn-sm btn-outline-secondary" disabled="@ocupat"
+                                                                @onclick="() => TreureBaixaProgramada(i)">Treure la baixa</button>
+                                                    }
+                                                }
+                                                @if (i.Estat == "Baixa")
+                                                {
+                                                    <button class="btn btn-sm btn-outline-secondary" disabled="@ocupat"
+                                                            @onclick="() => CanviarDataBaixa(i)">Canviar data de baixa</button>
                                                 }
                                                 @if (i.Estat is "Baixa" or "Rebutjada")
                                                 {
                                                     <button class="btn btn-sm btn-outline-success" disabled="@ocupat"
                                                             @onclick='() => CanviarEstatInscripcio(i, "Admesa")'>Readmetre</button>
                                                 }
+                                                <button class="btn btn-sm btn-outline-danger" disabled="@ocupat" title="Treu del tot la persona d'aquest curset"
+                                                        @onclick="() => EliminarInscripcio(i)"><i class="fas fa-trash"></i></button>
                                             </td>
                                         </tr>
                                     }
@@ -682,6 +694,115 @@ else
         {
             await DbLogger.LogErrorAsync("Error canviant estat d'inscripció", ex, "FitxaAlumne.CanviarEstatInscripcio");
             MostrarError("No s'ha pogut canviar l'estat de la inscripció.");
+        }
+        finally
+        {
+            ocupat = false;
+        }
+    }
+
+    private async Task DonarDeBaixa(InscripcioFitxaDto i)
+    {
+        if (ocupat) return;
+        var data = await JSRuntime.InvokeAsync<string>("prompt",
+            $"Data de baixa de «{i.CursetTitol}» (dd/mm/aaaa). Si és futura, la persona continua al curset fins a aquell dia; " +
+            "només es facturen les classes fins a la data:",
+            (i.DataBaixa ?? DateTime.Today).ToString("dd/MM/yyyy"));
+        if (string.IsNullOrWhiteSpace(data)) return;
+        if (!DateTime.TryParse(data, System.Globalization.CultureInfo.GetCultureInfo("ca-ES"),
+                System.Globalization.DateTimeStyles.None, out var d))
+        {
+            MostrarError("Data no vàlida.");
+            return;
+        }
+        await ProgramarBaixa(i, d);
+    }
+
+    private async Task TreureBaixaProgramada(InscripcioFitxaDto i)
+    {
+        if (ocupat) return;
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Segur que vols treure la baixa programada de «{i.CursetTitol}»?"))
+            return;
+        await ProgramarBaixa(i, null);
+    }
+
+    private async Task ProgramarBaixa(InscripcioFitxaDto i, DateTime? data)
+    {
+        ocupat = true;
+        try
+        {
+            await CatalogService.ProgramarBaixaAsync(Id!.Value, i.CursetId, data);
+            await Carregar();
+        }
+        catch (ArgumentException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await DbLogger.LogErrorAsync("Error programant la baixa", ex, "FitxaAlumne.ProgramarBaixa");
+            MostrarError("No s'ha pogut donar de baixa.");
+        }
+        finally
+        {
+            ocupat = false;
+        }
+    }
+
+    private async Task CanviarDataBaixa(InscripcioFitxaDto i)
+    {
+        if (ocupat) return;
+        var data = await JSRuntime.InvokeAsync<string>("prompt",
+            $"Data de baixa de «{i.CursetTitol}» (dd/mm/aaaa). Només es facturen les classes fins aquesta data:",
+            (i.DataBaixa ?? DateTime.Today).ToString("dd/MM/yyyy"));
+        if (string.IsNullOrWhiteSpace(data)) return;
+        if (!DateTime.TryParse(data, System.Globalization.CultureInfo.GetCultureInfo("ca-ES"),
+                System.Globalization.DateTimeStyles.None, out var d))
+        {
+            MostrarError("Data no vàlida.");
+            return;
+        }
+        ocupat = true;
+        try
+        {
+            await CatalogService.CanviarDataBaixaAsync(Id!.Value, i.CursetId, d);
+            await Carregar();
+        }
+        catch (ArgumentException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await DbLogger.LogErrorAsync("Error canviant la data de baixa", ex, "FitxaAlumne.CanviarDataBaixa");
+            MostrarError("No s'ha pogut canviar la data de baixa.");
+        }
+        finally
+        {
+            ocupat = false;
+        }
+    }
+
+    private async Task EliminarInscripcio(InscripcioFitxaDto i)
+    {
+        if (ocupat) return;
+        if (!await JSRuntime.InvokeAsync<bool>("confirm",
+                $"Segur que vols treure del tot la persona de «{i.CursetTitol}»? Només és possible si no té assistències ni liquidacions; en cas contrari, dona-la de baixa."))
+            return;
+        ocupat = true;
+        try
+        {
+            await CatalogService.EliminarInscripcioAsync(Id!.Value, i.CursetId);
+            await Carregar();
+        }
+        catch (ArgumentException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await DbLogger.LogErrorAsync("Error eliminant inscripció", ex, "FitxaAlumne.EliminarInscripcio");
+            MostrarError("No s'ha pogut treure la inscripció.");
         }
         finally
         {
